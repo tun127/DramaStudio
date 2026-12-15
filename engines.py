@@ -63,11 +63,38 @@ def write_script(p):
              'format':schema,'keep_alive':0,'options':{'num_ctx':6144,'temperature':0.45}}
     answer=call(OLLAMA+'/api/chat',payload,900)['message']['content']
     obj=Script.model_validate_json(answer)
-    names={a.name for a in obj.people}
-    places={a.name for a in obj.places}
-    for s in obj.shots:
-        if set(s.cast)-names or s.scene not in places: raise ValueError('分镜与角色或场景名称不一致，请重新生成')
-    return obj.model_dump()
+    return reconcile_assets(obj)
+
+def reconcile_assets(obj):
+    """Keep unmatched references visible without guessing who or where they mean."""
+    warnings=[]
+    def resolver(assets,label):
+        names={}
+        for asset in assets:
+            asset.name=asset.name.strip()
+            if asset.name:
+                names.setdefault(asset.name.casefold(),set()).add(asset.name)
+        def resolve(raw):
+            name=raw.strip()
+            if not name: return ''
+            matches=names.get(name.casefold(),set())
+            if name in matches: return name
+            if len(matches)==1: return next(iter(matches))
+            assets.append(Asset(name=name,look=''))
+            names.setdefault(name.casefold(),set()).add(name)
+            warnings.append(f'已补建{label}「{name}」，请在角色与场景页核对并填写描述。')
+            return name
+        return resolve
+    person=resolver(obj.people,'角色')
+    place=resolver(obj.places,'场景')
+    for i,shot in enumerate(obj.shots,1):
+        shot.cast=list(dict.fromkeys(person(n) for n in shot.cast if n.strip()))
+        shot.scene=place(shot.scene)
+        if not shot.scene:
+            warnings.append(f'镜头 {i} 未指定场景，请在分镜工作台补充。')
+    result=obj.model_dump()
+    if warnings: result['warnings']=warnings
+    return result
 
 def workflow(prompt,seed,width,height,prefix):
     def node(t,**inputs): return dict(class_type=t,inputs=inputs)

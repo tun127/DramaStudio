@@ -161,6 +161,7 @@ function history(){
  html+='</div>'
  if(j.error)html+='<p class="error">'+esc(j.error)+'</p>'
  if(j.args)html+='<details><summary>生成参数</summary><pre>'+esc(JSON.stringify(j.args,null,2))+'</pre></details>'
+ if(j.kind==='script'&&r?.warnings?.length)html+='<p>采用后请核对</p><ul>'+r.warnings.map(w=>'<li>'+esc(w)+'</li>').join('')+'</ul>'
  if(r&&j.kind==='script')html+='<pre>'+esc(r.script)+'</pre>'
  if(r&&['video','wan','probe'].includes(j.kind))html+='<video controls src="/media/'+r+'"></video>'
  return html+'</section>'
