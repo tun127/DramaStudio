@@ -1,0 +1,201 @@
+const $=id=>document.getElementById(id),esc=v=>String(v??'').replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]))
+const rand=()=>Math.floor(Math.random()*2e9),id=()=>crypto.randomUUID()
+let p,tab=1,pos=0,jobs=[],health={models:[]},timer,dirty=false,saving,toastTimer
+function toast(msg){$('toast').textContent=msg;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').textContent='',4500)}
+window.onunhandledrejection=e=>toast(e.reason.message||'操作失败')
+async function api(path,b){
+ const r=await fetch('/api/'+path,b===undefined?{}:{method:'POST',body:b instanceof Blob?b:JSON.stringify(b),headers:b instanceof Blob?{}:{'Content-Type':'application/json'}})
+ const v=await r.json().catch(()=>null)
+ if(!r.ok)throw Error(v?.detail||'请求失败，请检查服务窗口')
+ return v
+}
+function mark(){dirty=true;$('sync').textContent='有修改';clearTimeout(timer);timer=setTimeout(save,750)}
+async function save(){
+ if(saving)await saving
+ if(!dirty)return
+ dirty=false
+ saving=api('save',p).then(v=>{p.rev=v.rev;$('sync').textContent=dirty?'有修改':'已保存 · v'+v.rev;if($('projects').selectedOptions[0])$('projects').selectedOptions[0].textContent=v.name})
+ .catch(e=>{dirty=true;throw e}).finally(()=>saving=null)
+ await saving
+ if(dirty)await save()
+}
+window.onbeforeunload=e=>{if(dirty||saving){e.preventDefault();e.returnValue=''}}
+function shot(a={}){return {id:id(),view:'中景 · 固定',duration:3,scene:'',cast:[],line:'',prompt:'',seed:rand(),file:'',files:[],locked:false,...a}}
+function ask(title,hint,action,withName=false){
+ const box=$('actionBox'), input=$('newName')
+ $('actionTitle').textContent=title
+ $('actionHint').textContent=hint
+ $('nameField').hidden=!withName
+ input.value='';input.disabled=!withName
+ $('proceed').textContent=action
+ $('proceed').disabled=withName
+ input.oninput=()=>{$('proceed').disabled=!input.value.trim()}
+ $('back').onclick=()=>box.close('cancel')
+ $('actionForm').onsubmit=e=>{e.preventDefault();if(!withName||input.value.trim())box.close('ok')}
+ return new Promise(resolve=>{
+  box.returnValue=''
+  box.onclose=()=>resolve(box.returnValue==='ok'?(withName?input.value.trim():true):null)
+  box.showModal();(withName?input:$('back')).focus()
+ })
+}
+async function create(demo=false){
+ await save()
+ const name=demo?'雨夜来信 · 示例':await ask('新建项目','当前项目将保留，可从顶部列表切换。','创建项目',true)
+ if(!name?.trim())return
+ let q={name,style:'电影感，冷蓝雨夜，暖色灯光，细腻胶片质感',text:'',script:'',people:[],places:[],shots:[shot()],model:health.models.find(m=>m.startsWith('qwen2.5:'))||health.models[0]||''}
+ if(demo){
+  q.text='一封十二年前寄出的信，在雨夜回到了旧公寓。信封里只有一把黄铜钥匙。'
+  q.script='外景 · 雨夜。旧楼只有一扇窗亮着。\n内景 · 书桌。一封未署名的信摆在台灯下。\n特写 · 信封开启，露出一把钥匙。'
+  q.places=[{name:'旧公寓',look:'雨夜老楼，蓝色雨幕，一扇橙黄色的窗户'},{name:'书房',look:'旧木桌，暖灯，窗外是蓝色雨夜'}]
+  q.shots=await Promise.all(['夜里十一点，整栋楼只剩一盏灯。','那封信，迟到了十二年。','里面只有一把钥匙。'].map(async(line,i)=>{
+    const file=await api('upload',await (await fetch('/web/rain'+i+'.png')).blob())
+    return shot({line,file,files:[file],scene:i?'书房':'旧公寓',view:['远景 · 仰拍','近景 · 俯拍','特写 · 固定'][i],prompt:['雨夜中的老公寓，湿润的树枝，一扇亮灯的窗','桌面上有一个米白色信封，窗外布满雨滴','旧黄铜钥匙压在打开的象牙色信封上，浅景深'][i]})
+  }))
+ }
+ await openProject((await api('save',q)).id,demo?1:0)
+}
+async function openProject(key,t=1){
+ await save()
+ const list=await api('projects')
+ if(!list.length)return create(true)
+ p=await api('projects/'+(key||list[0].id));pos=0;jobs=[]
+ $('projects').innerHTML=list.map(x=>'<option value="'+x.id+'">'+esc(x.name)+'</option>').join('')
+ $('projects').value=p.id;$('sync').textContent='已保存 · v'+p.rev
+ show(t);await poll()
+}
+function button(label,action,cls='',disabled=false){return '<button class="'+cls+'" onclick="'+action+'" '+(disabled?'disabled':'')+'>'+label+'</button>'}
+function field(label,path,value,rows=0,disabled=false){
+ const tag=rows?'textarea':'input'
+ return '<label class="field">'+label+'<'+tag+' data-path="'+path+'" '+(disabled?'disabled ':'')+(rows?'rows="'+rows+'">'+esc(value)+'</textarea>':'value="'+esc(value)+'">')+'</label>'
+}
+$('main').oninput=e=>{
+ const path=e.target.dataset.path
+ if(!path)return
+ const keys=path.split('.'),key=keys.pop(),obj=keys.reduce((v,k)=>v[k],p)
+ obj[key]=key==='cast'?e.target.value.split(/[,，、]/).map(v=>v.trim()).filter(Boolean):['duration','seed'].includes(key)?Number(e.target.value):e.target.value
+ mark()
+ if(key==='duration'&&$('totalSeconds')){
+  $('totalSeconds').textContent=totalSeconds()
+  $('duration'+pos).textContent=obj[key]||0
+ }
+ if(key==='line'&&$('cap'))$('cap').textContent=obj[key]
+}
+const labels=['剧本创作','分镜工作台','角色与场景','任务与成片']
+function show(t=tab){
+ tab=t;$('tabs').innerHTML=labels.map((n,i)=>button('0'+(i+1)+'　'+n,'show('+i+')',i===tab?'active':'')).join('')
+ $('main').innerHTML=[story,board,assets,history][tab]()
+ if(tab===1)document.querySelector('.thumb.on')?.scrollIntoView({block:'nearest',inline:'nearest'})
+}
+function story(){
+ return '<h1>剧本创作</h1><div class="cols"><section class="panel">'+field('项目名称','name',p.name)+field('画面风格 · 所有镜头共用','style',p.style)+field('故事、小说片段或创意 · 建议单次 1500 字以内','text',p.text,8)+
+ '<label class="field">本机 Ollama<select onchange="p.model=this.value;mark()"><option value="">选择模型</option>'+health.models.map(m=>'<option '+(p.model===m?'selected':'')+'>'+esc(m)+'</option>').join('')+'</select></label>'+
+ button('AI 改编并拆镜',"run('script')",'primary',!health.models.length)+'<p>新稿保存在任务页，确认采用后更新分镜。未连接时可直接手写剧本。</p></section><section class="panel">'+field('分场剧本 · 手动拆镜时每行生成一镜','script',p.script,17)+button('按行拆镜','splitLines()')+' '+button('查看分镜','show(1)')+'</section></div>'
+}
+async function replaceShots(shots){
+ if(!shots.length||!await ask('替换分镜','现有分镜及选图将被替换。需要保留时请先导出 JSON。','确认替换'))return false
+ p.shots=shots;pos=0;mark();show(1);return true
+}
+function splitLines(){
+ const lines=(p.script||p.text).split(/\n/).map(x=>x.trim()).filter(Boolean)
+ if(!lines.length)return toast('先填写故事或分场剧本')
+ const chunks=lines.length===1?lines[0].split(/(?<=[。！？!?])/u).filter(x=>x.trim()):lines
+ replaceShots(chunks.map(prompt=>shot({prompt})))
+}
+function assets(){
+ return '<h1>角色与场景</h1><p>在分镜中填写相同名称，生成时会自动附加外貌和布景描述。文本约束无法锁定人脸。</p><div class="cols">'+['people','places'].map((k,i)=>'<section class="panel"><h2>'+['角色档案','场景档案'][i]+'</h2>'+p[k].map((a,n)=>field('名称',k+'.'+n+'.name',a.name)+field(i?'布景与光线':'外貌与服装',k+'.'+n+'.look',a.look,3)+button('移除',"p."+k+".splice("+n+",1);mark();show()",'mini')+'<hr>').join('')+button('＋ 添加'+(i?'场景':'角色'),"p."+k+".push({name:'',look:''});mark();show()")+'</section>').join('')+'</div>'
+}
+const num=n=>String(n+1).padStart(2,'0'),current=()=>p.shots[pos]
+function totalSeconds(){return p.shots.reduce((v,x)=>v+(Number(x.duration)||0),0)}
+function board(){
+ const s=current(),lock=s.locked
+ const f=(label,k,n=0)=>field(label,'shots.'+pos+'.'+k,s[k],n,lock)
+ return '<div class="row"><h1>'+esc(p.name)+'</h1><span class="grow"></span><small>'+p.shots.filter(x=>x.file).length+' / '+p.shots.length+' 已选图　·　整集 <span id="totalSeconds">'+totalSeconds()+'</span> 秒　·　9:16</small>'+button('批量补图',"run('image',true)")+button('导出整集',"run('video')",'primary')+'</div>'+
+ '<div class="strip">'+p.shots.map((x,i)=>'<button class="thumb '+(i===pos?'on':'')+'" onclick="pos='+i+';show()">'+(x.file?'<img src="/media/'+x.file+'">':'待选图')+'<span>'+num(i)+'　<span style="position:static;background:none;padding:0" id="duration'+i+'">'+x.duration+'</span>s '+(x.clip?'动态 ':'')+''+(x.locked?'◆':'')+'</span></button>').join('')+button('＋ 新镜头','addShot()')+'</div>'+
+ '<div class="editor"><div class="panel"><div class="preview">'+(s.file?'<img src="/media/'+s.file+'">':'等待生成或导入图片')+'<div class="caption" id="cap">'+esc(s.line)+'</div></div></div>'+
+ '<div class="panel"><div class="row"><h2>镜头 '+num(pos)+'</h2><span class="grow"></span>'+button('←','move(-1)','mini',pos===0)+button('→','move(1)','mini',pos===p.shots.length-1)+button(lock?'解锁':'锁定','current().locked=!current().locked;mark();show()','mini')+'</div>'+
+ '<div class="row">'+f('景别与运镜','view')+f('整集内时长 · 1–15 整秒','duration')+'</div><div class="row">'+f('场景名称','scene')+f('角色 · 逗号分隔','cast')+'</div>'+f('画面描述','prompt',3)+f('台词 / 字幕','line',2)+
+ '<div class="row">'+button('＋ 插入','addShot()')+button('删除','removeShot()','',lock||p.shots.length===1)+'</div></div>'+
+ '<section class="panel side"><h3>Z-Image Turbo</h3><p>INT8　/　8 步　/　单张</p><label class="field">生成尺寸<select onchange="p.hd=this.selectedIndex===1;mark()"><option>432 × 768</option><option '+(p.hd?'selected':'')+'>576 × 1024</option></select></label>'+f('随机种子','seed')+
+ f('动作描述 · Wan 5B','motion',2)+button('图生视频 · 2.04 秒',"run('wan')",'',!s.file)+button('静帧链路自检',"run('probe')",'',!s.file)+'<p>49 帧 / 24 fps。到任务页选用片段，导出整集时按镜头时长裁剪或定格尾帧。自检只重复首帧。</p>'+ (s.clip?button('已用动态片段 · 改回静图','delete current().clip;mark();show()','',lock):'')+'<hr>'+
+ button('生成此镜',"run('image')",'primary',lock)+button('换种子再生成',"current().seed=rand();mark();show();run('image')",'',lock)+button('从本地导入图片',"$('pic').click()",'',lock)+'<input hidden style="display:none" id="pic" type="file" accept="image/*" onchange="upload(this.files[0])"><hr><h3>图片版本 · '+s.files.length+'</h3><div class="versions">'+s.files.map((x,n)=>'<img class="'+(x===s.file?'on':'')+'" src="/media/'+x+'" onclick="choose('+n+')">').join('')+'</div><p>点击缩略图切换。新图保留为候选。</p></section></div>'
+}
+function addShot(){p.shots.splice(++pos,0,shot());mark();show()}
+function move(d){const s=p.shots.splice(pos,1)[0];pos+=d;p.shots.splice(pos,0,s);mark();show()}
+async function removeShot(){if(await ask('删除此镜头？','历史任务仍会保留。','删除')){p.shots.splice(pos,1);pos=Math.min(pos,p.shots.length-1);mark();show()}}
+function choose(n){if(!current().locked){if(current().file!==current().files[n])delete current().clip;current().file=current().files[n];mark();show()}}
+async function upload(file){
+ if(!file)return
+ const s=current(),url=await api('upload',file)
+ s.files.push(url);if(!s.locked){delete s.clip;s.file=url};mark();show()
+}
+async function run(kind,batch=false){
+ await save()
+ const ids=batch?p.shots.filter(s=>!s.locked&&!s.file).map(s=>s.id):[current().id]
+ const n=await api('jobs/'+p.id,{kind,rev:p.rev,ids})
+ toast(n?'已加入 '+n+' 个任务':'任务已在队列中')
+ if(kind!=='image')show(3)
+ await poll()
+}
+async function useScript(i){
+ const r=jobs[i].result
+ if(await replaceShots(r.shots.map(shot))){p.script=r.script;p.people=r.people;p.places=r.places;mark();show()}
+}
+async function useClip(i){
+ const j=jobs[i], n=p.shots.findIndex(x=>x.id===j.shot), s=p.shots[n]
+ if(!s||s.locked||s.file!==j.args.file)return toast('请先解锁并选回该片段的原图')
+ s.clip=j.result;pos=n;mark();await save();show(1);toast('已加入整集，可继续编辑或导出')
+}
+function history(){
+ return '<h1>任务与成片</h1><p>按提交顺序串行执行。样片为 720 × 1280，24 fps，已采用的视频与静图按分镜时长拼接、烧录字幕，无音轨。</p>'+ (jobs.map((j,i)=>{
+ const no=p.shots.findIndex(s=>s.id===j.shot),r=j.result
+ let html='<section class="panel job"><div class="row"><h3>'+({script:'剧本与分镜',image:'关键帧 '+(no>=0?num(no):'· 历史镜头'),video:'整集样片',probe:'静帧链路自检',wan:'单镜 · 2.04 秒 '+(no>=0?' · 镜头 '+num(no):'')})[j.kind]+'</h3><b>'+({done:'已完成',failed:'失败',queued:'等待中',running:'执行中',cancelled:'已取消'})[j.state]+'</b><small>'+j.id.slice(0,8)+'</small><div class="grow"></div>'
+ if(j.state==='queued')html+=button('取消',"change("+i+",'cancel')")
+ if(['failed','cancelled'].includes(j.state))html+=button('重试原任务',"change("+i+",'retry')")
+ if(r&&j.kind==='image')html+='<a target="_blank" href="/media/'+r+'"><img src="/media/'+r+'"></a>'
+ if(r&&j.kind==='wan'&&no>=0&&j.args){
+  const s=p.shots[no], used=s.clip===r
+  html+=button(used?'已用于镜头 '+num(no):s.locked?'请解锁镜头':s.file!==j.args.file?'请选回原图':'用于镜头 '+num(no),'useClip('+i+')','primary',used||s.locked||s.file!==j.args.file)
+ }
+ if(r&&j.kind==='script')html+=button('采用此稿与资产','useScript('+i+')')
+ if(r&&['video','wan','probe'].includes(j.kind))html+='<a download="DramaStudio.mp4" href="/media/'+r+'">下载 MP4</a>'
+ html+='</div>'
+ if(j.error)html+='<p class="error">'+esc(j.error)+'</p>'
+ if(j.args)html+='<details><summary>生成参数</summary><pre>'+esc(JSON.stringify(j.args,null,2))+'</pre></details>'
+ if(r&&j.kind==='script')html+='<pre>'+esc(r.script)+'</pre>'
+ if(r&&['video','wan','probe'].includes(j.kind))html+='<video controls src="/media/'+r+'"></video>'
+ return html+'</section>'
+ }).join('')||'<div class="panel">暂无任务。去分镜工作台导出整集。</div>')
+}
+async function change(i,action){await api('change/'+jobs[i].id,{action});await poll()}
+let polling=false
+async function poll(){
+ if(!p||polling)return
+ polling=true
+ try{
+ const key=p.id,list=await api('jobs/'+key)
+ if(p.id!==key)return
+ const changed=JSON.stringify(jobs)!==JSON.stringify(list);jobs=list
+ let added=false
+ for(const j of [...jobs].reverse()){
+   if(j.kind!=='image'||!j.result)continue
+   const s=p.shots.find(x=>x.id===j.shot)
+   if(!s||s.files.includes(j.result))continue
+   s.files.push(j.result);if(!s.file&&!s.locked)s.file=j.result;mark();added=true
+ }
+ if(added)toast('新图片已加入镜头版本')
+ if((changed&&tab===3)||(tab===1&&added&&!document.activeElement.dataset.path))show()
+ $('queue').textContent='队列 '+jobs.filter(x=>['queued','running'].includes(x.state)).length+'　失败 '+jobs.filter(x=>x.state==='failed').length
+ }finally{polling=false}
+}
+async function detect(){
+ health=await api('status')
+ $('health').textContent='ComfyUI '+(health.comfy?'在线':'离线')+'　·　Ollama '+(health.models.length?'在线':'未连接')+'　·　可用显存 '+(health.free?(health.free/1024).toFixed(1)+' GB':'未知')
+ if(tab===0&&p)show()
+}
+$('new').onclick=()=>create()
+$('save').onclick=async()=>{await save();toast('已保存到本机')}
+$('projects').onchange=e=>openProject(e.target.value)
+$('refresh').onclick=detect
+$('backup').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(p,null,2)],{type:'application/json'}));a.download=p.name+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
+;(async()=>{await detect();await openProject();setInterval(()=>poll().catch(()=>{$('queue').textContent='服务连接中断'}),2500);setTimeout(()=>{if(tab!==0)detect()},18000)})()
+
