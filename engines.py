@@ -58,12 +58,25 @@ def write_script(p):
     if not p['text'].strip(): raise ValueError('请填写故事')
     if not p['model']: raise ValueError('请选择 Ollama 模型')
     schema=Script.model_json_schema()
-    question='你是中文短剧编剧。改编以下故事为一集可拍摄的中文短剧。script 写分场剧本含动作对白，people 和 places 的 look 写可反复使用的外形和布景，shots 拆成 4 至 12 个镜头。cast 只写角色名称，scene 只写场景名，与资产名称完全一致。view 写景别运镜，prompt 写可直接绘制的单幅画面，line 只写台词或旁白，duration 按秒。画风为'+p['style']+'\n故事：\n'+p['text']
+    schema['properties']['shots'].update(minItems=4,maxItems=12)
+    question='你是中文短剧编剧。改编以下故事为一集可拍摄的中文短剧。script 写分场剧本含动作对白，people 和 places 的 look 写可反复使用的外形和布景，shots 拆成 4 至 12 个不同的镜头，每镜推进剧情，不要重复输出已有镜头。cast 只写角色名称，scene 只写场景名，与资产名称完全一致。view 写景别运镜，prompt 写可直接绘制的单幅画面，line 只写台词或旁白，duration 按秒。画风为'+p['style']+'\n故事：\n'+p['text']
     payload={'model':p['model'],'messages':[{'role':'user','content':question}],'stream':False,
              'format':schema,'keep_alive':0,'options':{'num_ctx':6144,'temperature':0.45}}
     answer=call(OLLAMA+'/api/chat',payload,900)['message']['content']
     obj=Script.model_validate_json(answer)
-    return reconcile_assets(obj)
+    return prepare_draft(obj)
+
+def prepare_draft(obj):
+    # Compare all shot fields so a new line or a different duration survives.
+    unique={}
+    for shot in obj.shots:
+        unique.setdefault(shot.model_dump_json(),shot)
+    removed=len(obj.shots)-len(unique)
+    obj.shots=list(unique.values())
+    result=reconcile_assets(obj)
+    if removed:
+        result.setdefault('warnings',[]).append(f'已合并 {removed} 个完全重复的镜头，保留 {len(obj.shots)} 镜，请核对节奏。')
+    return result
 
 def reconcile_assets(obj):
     """Keep unmatched references visible without guessing who or where they mean."""
