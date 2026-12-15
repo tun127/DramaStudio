@@ -1,0 +1,16 @@
+/data/
+/runtime/
+/.venv/
+__pycache__/
+*.py[cod]
+*.log
+*.sqlite*
+*.db
+*.part
+*.mp4
+*.safetensors
+*.gguf
+*.pt
+*.zip
+.env*
+/models/

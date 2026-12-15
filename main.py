@@ -1,0 +1,213 @@
+from pathlib import Path
+from fastapi import FastAPI,HTTPException,Request
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from contextlib import asynccontextmanager,contextmanager
+from uuid import uuid4
+from PIL import Image,ImageOps
+from io import BytesIO
+import engines as ai
+import wan
+import sqlite3,json,os,threading,time,subprocess,sys,re
+
+ROOT=Path(__file__).resolve().parent
+DATA=Path(os.getenv('DRAMA_DATA',ROOT/'data')).resolve()
+MEDIA=DATA/'media'
+MEDIA.mkdir(parents=True,exist_ok=True)
+VIDEO=os.getenv('VIDEO_PY',r'D:\Comfy-Desktop\ComfyUI-Installs\ComfyUI\standalone-env\python.exe')
+def uid(): return uuid4().hex
+def dump(x): return json.dumps(x,ensure_ascii=False)
+
+@contextmanager
+def db():
+    c=sqlite3.connect(DATA/'studio.sqlite',timeout=10)
+    c.row_factory=sqlite3.Row
+    try:
+        with c:
+            c.execute('BEGIN IMMEDIATE')
+            yield c
+    finally: c.close()
+
+with db() as c:
+    c.executescript("""
+    CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY,rev INTEGER,body TEXT,updated REAL);
+    CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,project TEXT,shot TEXT,kind TEXT,
+        state TEXT,args TEXT,external TEXT DEFAULT '',result TEXT DEFAULT '',error TEXT DEFAULT '');
+    """)
+
+def image(data,key):
+    with Image.open(BytesIO(data)) as im:
+        if im.width*im.height>25000000: raise ValueError('图片过大')
+        ImageOps.exif_transpose(im).convert('RGB').save(MEDIA/(key+'.png'))
+    return key+'.png'
+
+def execute(j):
+    args=json.loads(j['args'])
+    key=j['id']
+    if j['kind'] in ('wan','probe'):
+        def record_clip(ext):
+            with db() as c: c.execute('update jobs set external=? where id=?',(ext,key))
+        return wan.execute(args,key,j['external'],record_clip,MEDIA,j['kind']=='probe')
+    if j['kind']=='script':
+        return ai.write_script(args)
+    if j['kind']=='image':
+        def record(ext):
+            with db() as c: c.execute('update jobs set external=? where id=?',(ext,key))
+        return image(ai.draw(args,key,j['external'],record),key)
+    out=key+'.mp4'
+    p=subprocess.run([VIDEO,str(ROOT/'render.py'),str(MEDIA),out],input=dump(args).encode(),
+                     capture_output=True,timeout=1800,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+    if p.returncode: raise RuntimeError(p.stderr.decode(errors='replace')[-550:])
+    return out
+
+def step():
+    with db() as c:
+        j=c.execute("select * from jobs where state='queued' order by rowid limit 1").fetchone()
+        if not j: return False
+        c.execute("update jobs set state='running' where id=?",(j['id'],))
+    try:
+        result=dump(execute(j))
+        state,error='done',''
+    except Exception as e:
+        state,error,result='failed',str(e)[:600],''
+    with db() as c:
+        c.execute('update jobs set state=?,error=?,result=? where id=?',(state,error,result,j['id']))
+    return True
+
+def worker(stop):
+    while not stop.is_set():
+        if not step(): stop.wait(.6)
+
+@asynccontextmanager
+async def lifespan(app):
+    with db() as c:
+        c.execute("update jobs set state='queued' where state='running' and external!=''")
+        c.execute("update jobs set state='failed',error='上次执行中断，请核对结果后重试' where state='running'")
+    stop=threading.Event()
+    threading.Thread(target=worker,args=(stop,),daemon=True).start()
+    yield
+    stop.set()
+
+app=FastAPI(lifespan=lifespan,docs_url=None,redoc_url=None)
+@app.middleware('http')
+async def local(request:Request,call_next):
+    host=request.headers.get('host','')
+    if host.split(':')[0] not in ('localhost','127.0.0.1','testserver') or request.headers.get('origin','http://'+host)!='http://'+host:
+        from fastapi.responses import Response
+        return Response(status_code=403)
+    return await call_next(request)
+
+@app.get('/api/status')
+def status():
+    return {**ai.status(),'video':Path(VIDEO).exists()}
+
+@app.get('/api/projects')
+def projects():
+    with db() as c:
+        return [dict(id=r['id'],name=json.loads(r['body'])['name']) for r in c.execute('select * from projects order by updated desc')]
+
+def fetch(c,key):
+    r=c.execute('select * from projects where id=?',(key,)).fetchone()
+    if not r: raise HTTPException(404,'项目不存在')
+    return {**json.loads(r['body']),'rev':r['rev'],'id':key}
+
+@app.get('/api/projects/{key}')
+def project(key:str):
+    with db() as c: return fetch(c,key)
+
+@app.post('/api/save')
+def save(p:dict):
+    if not p.get('name','').strip(): raise HTTPException(400,'请填写项目名称')
+    key=p.get('id') or uid()
+    with db() as c:
+        if p.get('id'):
+            row=c.execute('update projects set rev=rev+1,body=?,updated=? where id=? and rev=?',
+                          (dump(p),time.time(),key,p['rev']))
+            if not row.rowcount: raise HTTPException(409,'版本冲突，请先导出 JSON 备份，再刷新页面')
+        else: c.execute('insert into projects values(?,1,?,?)',(key,dump(p),time.time()))
+        return fetch(c,key)
+
+@app.post('/api/upload')
+async def upload(request:Request):
+    data=await request.body()
+    if len(data)>20_000_000: raise HTTPException(413,'图片请控制在 20 MB 以内')
+    try: return image(data,uid())
+    except Exception: raise HTTPException(400,'请使用清晰有效的 PNG、JPG 或 WebP 图片')
+
+def compose(p,s):
+    actors='，'.join(a['name']+' '+a['look'] for a in p['people'] if a['name'] in s['cast'])
+    place='，'.join(a['look'] for a in p['places'] if a['name']==s['scene'])
+    return '，'.join(filter(None,[p['style'],s['scene'],place,actors,s['view'],s['prompt']]))
+
+@app.post('/api/jobs/{key}')
+def enqueue(key:str,b:dict):
+    with db() as c:
+        p=fetch(c,key)
+        if p['rev']!=b['rev']: raise HTTPException(409,'请刷新项目')
+        kind=b['kind']
+        tasks=[]
+        if kind=='script':
+            if not p['model'] or not p['text'].strip(): raise HTTPException(400,'请填写故事并选择在线的本地模型')
+            tasks=[('',{k:p[k] for k in ['model','text','style']})]
+        elif kind=='image':
+            for s in p['shots']:
+                if s['id'] in b['ids'] and not s.get('locked'):
+                    if not s['prompt'].strip(): raise HTTPException(400,'请先填写镜头描述')
+                    tasks.append((s['id'],dict(prompt=compose(p,s),seed=int(s['seed']),size=[576,1024] if p.get('hd') else [432,768])))
+        elif kind in ('wan','probe'):
+            for s in p['shots']:
+                if s['id'] not in b['ids']: continue
+                name=s.get('file','')
+                if not re.fullmatch('[0-9a-f]{32}\\.png',name) or not (MEDIA/name).is_file():
+                    raise HTTPException(400,'请先选择一张关键帧')
+                prompt=s.get('motion','').strip() or s['prompt']
+                if kind=='wan' and not prompt.strip(): raise HTTPException(400,'请填写动作描述')
+                tasks.append((s['id'],dict(file=name,prompt=prompt,seed=int(s['seed']))))
+        elif kind=='video':
+            for s in p['shots']:
+                if not re.fullmatch('[0-9a-f]{32}\\.png',s.get('file','')) or not (MEDIA/s['file']).is_file():
+                    raise HTTPException(400,'请先为每个镜头选图或导入图片')
+                if type(s.get('duration')) is not int or not 1<=s['duration']<=15:
+                    raise HTTPException(400,'每镜时长应为 1 到 15 整秒')
+                clip=s.get('clip')
+                if clip:
+                    if not isinstance(clip,str) or not re.fullmatch(r'[0-9a-f]{32}\.mp4',clip):
+                        raise HTTPException(400,'片段名称无效')
+                    job=c.execute("select args,result from jobs where id=? and project=? and shot=? and kind='wan' and state='done'",(clip[:-4],key,s['id'])).fetchone()
+                    if not job or json.loads(job['result'])!=clip or json.loads(job['args'])['file']!=s['file'] or not (MEDIA/clip).is_file():
+                        raise HTTPException(400,'动态片段与当前镜头不匹配，请重新选择片段或改回静图')
+            if p['shots']: tasks=[('',p['shots'])]
+        else: raise HTTPException(400,'任务类型错误')
+        if not tasks: raise HTTPException(400,'没有可处理的镜头，请检查锁定状态')
+        count=0
+        for sid,args in tasks:
+            if c.execute("select 1 from jobs where project=? and shot=? and kind=? and state in ('queued','running')",(key,sid,kind)).fetchone(): continue
+            c.execute('insert into jobs(id,project,shot,kind,state,args) values(?,?,?,?,?,?)',(uid(),key,sid,kind,'queued',dump(args)))
+            count+=1
+        return count
+
+@app.get('/api/jobs/{key}')
+def jobs(key:str):
+    with db() as c:
+        return [{**dict(j),'args':json.loads(j['args']) if j['kind'] in ('image','wan') else None,
+                'result':json.loads(j['result']) if j['result'] else None} for j in c.execute('select * from jobs where project=? order by rowid desc',(key,))]
+
+@app.post('/api/change/{key}')
+def change(key:str,b:dict):
+    with db() as c:
+        if b['action']=='cancel':
+            c.execute("update jobs set state='cancelled' where id=? and state='queued'",(key,))
+        else:
+            c.execute("""update jobs set state='queued',
+                         external=case when error like '出图失败%' or error like '视频执行失败%' then '' else external end,
+                         error='' where id=? and state in ('failed','cancelled')""",(key,))
+    return True
+
+@app.get('/')
+def index(): return FileResponse(ROOT/'web/index.html')
+app.mount('/media',StaticFiles(directory=MEDIA))
+app.mount('/web',StaticFiles(directory=ROOT/'web'))
+if __name__=='__main__':
+    import uvicorn
+    uvicorn.run(app,host='127.0.0.1',port=8765)
+
