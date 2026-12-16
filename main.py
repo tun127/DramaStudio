@@ -7,7 +7,7 @@ from uuid import uuid4
 from PIL import Image,ImageOps
 from io import BytesIO
 import engines as ai
-import wan,comic
+import wan,comic,versions
 import sqlite3,json,os,threading,time,subprocess,sys,re
 
 ROOT=Path(__file__).resolve().parent
@@ -29,6 +29,7 @@ def db():
     finally: c.close()
 
 with db() as c:
+    c.executescript(versions.SCHEMA)
     c.executescript("""
     CREATE TABLE IF NOT EXISTS job_times(job TEXT PRIMARY KEY,started INTEGER,finished INTEGER);
     CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY,rev INTEGER,body TEXT,updated REAL);
@@ -166,12 +167,33 @@ def fetch(c,key):
 def project(key:str):
     with db() as c: return fetch(c,key)
 
+@app.get('/api/versions/{key}')
+def version_list(key:str):
+    with db() as c:
+        fetch(c,key)
+        return versions.overview(c,key)
+
+@app.post('/api/versions/{key}')
+def keep_version(key:str,b:dict):
+    with db() as c:
+        if fetch(c,key)['rev']!=b.get('rev'): raise HTTPException(409,'项目已更改，请刷新后重试')
+        versions.capture(c,key,'手动保存')
+        return True
+
+@app.post('/api/versions/{key}/{rev}/restore')
+def restore_version(key:str,rev:int,b:dict):
+    with db() as c:
+        if fetch(c,key)['rev']!=b.get('rev'): raise HTTPException(409,'项目已更改，请刷新后重试')
+        versions.restore(c,key,rev)
+        return fetch(c,key)
+
 @app.post('/api/save')
 def save(p:dict):
     if not p.get('name','').strip(): raise HTTPException(400,'请填写项目名称')
     key=p.get('id') or uid()
     with db() as c:
         if p.get('id'):
+            versions.capture(c,key)
             row=c.execute('update projects set rev=rev+1,body=?,updated=? where id=? and rev=?',
                           (dump(p),time.time(),key,p['rev']))
             if not row.rowcount: raise HTTPException(409,'版本冲突，请先导出 JSON 备份，再刷新页面')

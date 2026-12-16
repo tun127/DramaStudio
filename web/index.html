@@ -3,19 +3,25 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>DramaStudio · 短剧工作台</title>
-<link rel="stylesheet" href="/web/style.css?v=17">
+<link rel="stylesheet" href="/web/style.css?v=18">
 <aside>
  <div class="brand"><svg width="30" height="30" viewBox="0 0 32 32" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M3 4h11a12 12 0 0 1 0 24H3l5-10H2l4-8H0zm10 6v12l10-6z"/></svg>DramaStudio</div>
  <nav id="tabs" aria-label="工作区"></nav>
  <footer><button id="queue" onclick="filterJobs('all')">任务队列</button><div id="health">检测本机服务…</div><button id="refresh">重新检测</button></footer>
 </aside>
-<header><select id="projects" aria-label="当前项目"></select><button id="new">＋ 新项目</button><span class="grow"></span><small id="sync" role="status"></small><button id="save">保存</button><button id="backup" title="仅导出项目配置，不含媒体">导出 JSON</button></header>
+<header><select id="projects" aria-label="当前项目"></select><button id="new">＋ 新项目</button><span class="grow"></span><small id="sync" role="status"></small><button id="save">保存</button><button id="versions">版本</button><button id="backup" title="仅导出项目配置，不含媒体">导出 JSON</button></header>
 <main id="main"></main>
 <div id="toast" role="status"></div>
+<dialog id="versionBox" aria-labelledby="versionTitle">
+<div class="row"><h2 id="versionTitle">版本历史</h2><span class="grow"></span><button id="dismissVersions">关闭</button></div>
+<p>保留最近 50 个自动版本。手动保存和恢复前的版本单独保留。版本引用本机媒体，不会复制图片和视频。</p>
+<button class="primary" id="pinVersion">保存当前版本</button>
+<div id="versionList"></div>
+</dialog>
 <dialog id="actionBox" aria-labelledby="actionTitle">
 <form id="actionForm">
 <h2 id="actionTitle"></h2><p id="actionHint"></p>
 <label class="field" id="nameField">项目名称<input id="newName" maxlength="100" autocomplete="off" placeholder="例如 雨后的车站"></label>
 <div class="row"><span class="grow"></span><button type="button" id="back">取消</button><button class="primary" id="proceed">创建项目</button></div>
 </form></dialog>
-<script src="/web/app.js?v=17"></script></html>
+<script src="/web/app.js?v=18"></script></html>

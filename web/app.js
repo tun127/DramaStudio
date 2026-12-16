@@ -213,7 +213,7 @@ function selectShot(n){
 }
 document.addEventListener('keydown',e=>{
  if(tab!==1||!p||e.defaultPrevented||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||
-   $('actionBox').open||e.target.closest('input,textarea,select,video,[contenteditable]'))return
+   document.querySelector('dialog[open]')||e.target.closest('input,textarea,select,video,[contenteditable]'))return
  if(['ArrowLeft','ArrowRight'].includes(e.key)){
   e.preventDefault();selectShot(pos+(e.key==='ArrowRight'?1:-1))
  }
@@ -439,7 +439,7 @@ function adoptClip(s,j){
 }
 let polling=false
 async function poll(){
- if(!p||polling)return
+ if(!p||polling||$('versionBox').open)return
  polling=true
  try{
  const key=p.id,list=await api('jobs/'+key)
@@ -481,6 +481,35 @@ async function detect(){
  const status=(name,on)=>'<div class="service">'+name+'<span class="'+(on?'online':'offline')+'">'+(on?'在线':'离线')+'</span></div>'
  $('health').innerHTML=status('ComfyUI',health.comfy)+status('Ollama',health.models.length)+'<div>可用显存　'+(health.free?(health.free/1024).toFixed(1)+' GB':'未知')+'</div>'
  if(tab===0&&p&&!document.activeElement.dataset.path){const mode=$('comicMode').value,style=$('comicStyle').value,length=$('panelCount').value,music=$('scoreChoice').value;show();$('scoreChoice').value=music;$('panelCount').value=length;$('comicMode').value=mode;$('comicStyle').value=style;describeMode()}
+}
+async function listVersions(){
+ if(!p)return
+ await save()
+ const id=p.id,rev=p.rev
+ const rows=await api('versions/'+id)
+ if(p.id!==id)return
+ $('pinVersion').disabled=rows.some(r=>r.rev===rev&&r.label)
+ $('versionList').innerHTML=rows.map(r=>'<article><div class="row"><strong>v'+r.rev+'　'+esc(r.label||'自动保存')+'</strong><small>'+new Date(r.saved*1000).toLocaleString('zh-CN')+'</small><span class="grow"></span>'+
+  button(r.rev===rev?'当前版本':'恢复此版','restoreVersion('+r.rev+','+rev+')','mini',r.rev===rev)+'</div><p>'+esc(r.name)+'　·　'+r.shots+' 镜　·　'+r.images+' 张图　·　'+r.clips+' 段视频</p><small>'+esc(r.preview)+'</small></article>').join('')||'<p>第一次修改后会在这里留下版本。</p>'
+ if(!$('versionBox').open)$('versionBox').showModal()
+}
+async function restoreVersion(rev,expected){
+ const id=p.id
+ if(!await ask('恢复到 v'+rev+'？','当前内容将保存为恢复前备份。已生成的媒体与任务记录会保留。','恢复此版'))return
+ if(p.id!==id||p.rev!==expected||dirty||saving){await listVersions();return}
+ try{
+  await api('versions/'+id+'/'+rev+'/restore',{rev:expected})
+  $('versionBox').close()
+  await openProject(id,1)
+  toast('已恢复到 v'+rev+' 的内容')
+ }catch(e){$('versionBox').close();throw e}
+}
+$('versions').onclick=listVersions
+$('dismissVersions').onclick=()=>$('versionBox').close()
+$('pinVersion').onclick=async()=>{
+ await save()
+ await api('versions/'+p.id,{rev:p.rev})
+ await listVersions()
 }
 $('queue').disabled=true
 $('new').onclick=()=>create()
