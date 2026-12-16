@@ -67,11 +67,13 @@ def write_part(p,excerpt,prior,anchor,index,total):
         '四幅画面及四句旁白都必须不同，不得重复前文。'
         +('完成故事的结局。' if last else '末镜留下悬念，不要提前结束故事。')
         +('保持核心主体外观：'+anchor if anchor else 'anchor 用简短词组写主角或核心物件不变的外观、配色和服饰。'))
+    if p.get('visualGuide'):
+        prompt+='全片画面设定：'+p['visualGuide']+'。每镜都要符合此设定，不得随意改变人物、服饰、天气和光线。'
     if prior:
         prompt+='前文旁白：'+' / '.join(x.narration for x in prior)
     if len(p['text'])<=1500 and total>1:
-        prompt+='全篇参考：'+p['text']
-    prompt+='当前段落：'+excerpt
+        prompt+='全篇仅供识别角色和地点，不得提前使用后文事件：'+p['text']
+    prompt+='仅按以下当前段落的时间顺序推进，第四镜不得重复开场。段落较短可细分动作，禁止倒叙或添加后文情节。当前段落：'+excerpt
     for attempt in range(2):
         payload=dict(model=p['model'],messages=[dict(role='user',content=prompt)],format=schema,
                      options=dict(num_ctx=6144,num_predict=1800,temperature=.45+attempt*.2),stream=False,keep_alive=0)
@@ -101,4 +103,4 @@ def assemble(p,panels,anchor):
             motion=x.motion.strip(),line=x.narration.strip(),duration=min(15,max(3,math.ceil(len(x.narration)/5))),
             seed=seed,file='',files=[],locked=False))
     return dict(shots=shots,places=[dict(name=n,look='') for n in dict.fromkeys(s['scene'] for s in shots)],
-        anchor=anchor,people=[],script='\n'.join(s['line'] for s in shots),style=STYLES[p['style']])
+        anchor=anchor,visualGuide=p.get('visualGuide',''),people=[],script='\n'.join(s['line'] for s in shots),style=STYLES[p['style']])

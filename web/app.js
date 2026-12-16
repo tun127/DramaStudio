@@ -66,7 +66,7 @@ async function openProject(key,t=1){
 function button(label,action,cls='',disabled=false){return '<button class="'+cls+'" onclick="'+action+'" '+(disabled?'disabled':'')+'>'+label+'</button>'}
 function field(label,path,value,rows=0,disabled=false){
  const tag=rows?'textarea':'input'
- const attrs=path.endsWith('.duration')?'type="number" min="1" max="15" step="1" ':''
+ const attrs=path==='visualGuide'?'maxlength="240" ':path.endsWith('.duration')?'type="number" min="1" max="15" step="1" ':''
  return '<label class="field">'+label+'<'+tag+' '+attrs+'data-path="'+path+'" '+(disabled?'disabled ':'')+(rows?'rows="'+rows+'">'+esc(value)+'</textarea>':'value="'+esc(value)+'">')+'</label>'
 }
 $('main').oninput=e=>{
@@ -184,7 +184,7 @@ function story(){
  const selected=p.model||health.models.find(m=>m.startsWith('qwen2.5:'))||health.models[0]||''
  return '<h1>剧本创作</h1><div class="cols"><section class="panel"><h2>故事与风格</h2>'+field('项目名称','name',p.name)+field('手动创作风格 · 漫剧使用下方预设','style',p.style)+field('故事或创意　<small id="storyLength"></small>','text',p.text,5)+
  '<label class="field">本机编剧模型 · Ollama<select id="writer" onchange="p.model=this.value;mark()"><option value="">选择模型</option>'+health.models.map(m=>'<option '+(selected===m?'selected':'')+'>'+esc(m)+'</option>').join('')+'</select></label>'+
- comicControls()+'</section><section class="panel"><h2>手动创作</h2><p>沿用左侧故事和画面风格，先审稿再制作。</p>'+button('AI 改编并拆镜',"run('script')",'',!health.models.length)+'<p>新稿保存在任务页，确认采用后更新分镜。</p><hr>'+'<h2>分场剧本</h2>'+field('每行一个镜头，单行按句号拆分','script',p.script,15)+button('按行拆镜','splitLines()')+' '+button('查看分镜','show(1)')+'</section></div>'
+ '<details class="visual-guide" '+(p.visualGuide?'open':'')+'><summary>统一画面设定 · 可选</summary>'+field('全片共用的外观、服饰、环境与光线（最多 240 字）','visualGuide',p.visualGuide||'',3)+'<p>例如：小船只有一面三角红帆，深蓝船身，浓雾夜景，冷色月光。用于漫剧编剧和后续出图，已有素材保持不变。</p></details>'+comicControls()+'</section><section class="panel"><h2>手动创作</h2><p>沿用左侧故事和画面风格，先审稿再制作。</p>'+button('AI 改编并拆镜',"run('script')",'',!health.models.length)+'<p>新稿保存在任务页，确认采用后更新分镜。</p><hr>'+'<h2>分场剧本</h2>'+field('每行一个镜头，单行按句号拆分','script',p.script,15)+button('按行拆镜','splitLines()')+' '+button('查看分镜','show(1)')+'</section></div>'
 }
 async function replaceShots(shots){
  if(!shots.length||!await ask('替换分镜','现有分镜及选图将被替换。需要保留时请先导出 JSON。','确认替换'))return false

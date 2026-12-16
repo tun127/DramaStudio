@@ -28,8 +28,10 @@ class LongStory(unittest.TestCase):
                     out[key]=dict(scene='港口',picture=f'红船{idx}{key}',narration=f'旁白{idx}{key}',motion='起伏')
             return dict(message=dict(content=json.dumps(out)))
         with patch.dict('os.environ',DRAMA_OWN_COMFY='0'),patch.object(comic.ai,'call',respond):
-            r=storyboard(dict(text='初见。启航。归来。',count=12,style='ink',mode='quick',model='test'))
+            r=storyboard(dict(text='初见。启航。归来。',visualGuide='浓雾夜景',count=12,style='ink',mode='quick',model='test'))
         self.assertEqual(len(calls),4)
+        self.assertEqual(r['visualGuide'],'浓雾夜景')
+        self.assertTrue(all('浓雾夜景' in a['messages'][0]['content'] for a in calls))
         self.assertIn('旁白0开场',calls[-1]['messages'][0]['content'])
         self.assertNotIn('anchor',calls[-1]['format']['required'])
         self.assertEqual(len(r['shots']),12)

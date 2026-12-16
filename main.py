@@ -234,6 +234,8 @@ def restore_version(key:str,rev:int,b:dict):
 
 @app.post('/api/save')
 def save(p:dict):
+    if not isinstance(p.get('visualGuide',''),str) or len(p.get('visualGuide',''))>240:
+        raise HTTPException(400,'统一画面设定最多 240 字')
     if not p.get('name','').strip(): raise HTTPException(400,'请填写项目名称')
     key=p.get('id') or uid()
     with db() as c:
@@ -255,7 +257,7 @@ async def upload(request:Request):
 def compose(p,s):
     actors='，'.join(a['name']+' '+a['look'] for a in p['people'] if a['name'] in s['cast'])
     place='，'.join(a['look'] for a in p['places'] if a['name']==s['scene'])
-    return '，'.join(filter(None,[p['style'],s['scene'],place,actors,s['view'],s['prompt']]))
+    return '，'.join(filter(None,[p['style'],p.get('visualGuide','').strip(),s['scene'],place,actors,s['view'],s['prompt']]))
 
 def validate_shot(c,key,s):
     if type(s.get('duration')) is not int or not 1<=s['duration']<=15:
@@ -370,7 +372,7 @@ def enqueue(key:str,b:dict):
                 raise HTTPException(400,'请检查漫剧风格和生成模式')
             if c.execute("select 1 from jobs where state in ('queued','running')").fetchone():
                 raise HTTPException(409,'请等待现有队列结束后再生成漫剧')
-            tasks=[('',dict(model=p['model'],text=text,count=count,review=b.get('review') is True,**mix_settings(b),mode=b['mode'],style=b['style'],
+            tasks=[('',dict(model=p['model'],text=text,visualGuide=p.get('visualGuide','').strip(),count=count,review=b.get('review') is True,**mix_settings(b),mode=b['mode'],style=b['style'],
                             name=p['name'][:60]+time.strftime(' · 漫剧 %m%d-%H%M')))]
         elif kind=='script':
             if not p['model'] or not p['text'].strip(): raise HTTPException(400,'请填写故事并选择在线的本地模型')

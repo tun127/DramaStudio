@@ -54,6 +54,12 @@ class ComicTest(unittest.TestCase):
         job=self.client.get(self.url).json()[0]
         self.client.post('/api/change/'+job['id'],json=dict(action='cancel'))
 
+    def test_visual_guide(self):
+        self.assertEqual(self.client.post('/api/save',json=dict(self.p,visualGuide='雾'*241)).status_code,400)
+        p=dict(self.p,visualGuide='海面浓雾',people=[],places=[],style='手绘')
+        s=dict(scene='码头',cast=[],view='特写',prompt='船帆')
+        self.assertEqual(m.compose(p,s),'手绘，海面浓雾，码头，特写，船帆')
+
     def test_failure(self):
         self.assertEqual(self.submit('bad').status_code,400)
         self.submit('quick')
