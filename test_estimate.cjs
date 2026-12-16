@@ -1,0 +1,11 @@
+const vm=require('node:vm'),assert=require('node:assert/strict')
+const src=require('node:fs').readFileSync('web/app.js','utf8')
+const {estimateBatch,clockText}=vm.runInNewContext(src.slice(src.indexOf('function clockText'),src.indexOf('function tickTasks'))+';({estimateBatch,clockText})')
+const active=[{kind:'wan',state:'running',started:120},{kind:'wan',state:'queued',started:1},{kind:'video',state:'queued'}]
+const samples=[90,600,100].map(n=>({kind:'wan',state:'done',started:5,finished:5+n}))
+assert.equal(clockText(3645),'1:00:45')
+assert.match(estimateBatch(active,samples,150),/3 分钟/)
+assert.match(estimateBatch(active,[],150),/首个动态片段/)
+assert.match(estimateBatch([{state:'paused'}],samples,150),/暂停/)
+assert.equal(estimateBatch([{kind:'video',state:'running'}],samples,150),'')
+console.log('PASS timers and median ETA')

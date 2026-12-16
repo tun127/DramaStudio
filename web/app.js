@@ -111,6 +111,7 @@ function show(t=tab){
   }
  }
  if(tab===0)describeMode()
+ if(tab===3)tickTasks()
  if(switched)window.scrollTo(0,0)
  if(tab===1){
   const strip=document.querySelector('.strip'),thumb=strip.querySelector('.on')
@@ -290,6 +291,38 @@ async function controlBatch(batch,action){
  toast(count?label[action]+' · '+count+' 项':'没有需要处理的任务')
  await poll()
 }
+function clockText(seconds){
+ const n=Math.max(0,Math.floor(seconds))
+ const pad=x=>String(x).padStart(2,'0')
+ return (n>=3600?Math.floor(n/3600)+':':'')+pad(Math.floor(n%3600/60))+':'+pad(n%60)
+}
+function estimateBatch(group,all,now){
+ if(group.some(j=>j.state==='paused'))return '暂停期间不估时'
+ const pending=group.filter(j=>['running','queued'].includes(j.state))
+ if(!pending.length)return ''
+ let seconds=0
+ for(const kind of ['image','wan']){
+  const tasks=pending.filter(j=>j.kind===kind)
+  if(!tasks.length)continue
+  const samples=all.filter(j=>j.kind===kind&&j.state==='done'&&j.started&&j.finished>j.started)
+    .slice(0,5).map(j=>j.finished-j.started).sort((a,b)=>a-b)
+  if(!samples.length)return '等待本项目首个'+(kind==='wan'?'动态片段':'关键帧')+'完成后估时'
+  const median=samples[Math.floor(samples.length/2)]
+  for(const j of tasks){
+   const elapsed=j.state==='running'&&j.started?Math.max(0,now-j.started):0
+   seconds+=Math.max(0,median-elapsed)
+  }
+ }
+ return seconds?'出图与采样预计还需约 '+Math.ceil(seconds/60)+' 分钟 · 不含排队和合成':''
+}
+function tickTasks(){
+ const now=Date.now()/1000
+ for(const el of document.querySelectorAll('[data-started]')){
+  el.textContent=clockText(now-Number(el.dataset.started))
+ }
+ const eta=$('eta')
+ if(eta)eta.textContent=estimateBatch(jobs.filter(j=>j.args?.batch===eta.dataset.batch),jobs,now)
+}
 function batchStatus(){
  const latest=jobs.find(j=>j.args?.batch&&['paused','running','queued'].includes(j.state))||jobs.find(j=>j.args?.batch)
  if(!latest)return ''
@@ -307,7 +340,7 @@ function batchStatus(){
  for(const [k,name] of [['paused','暂停'],['failed','失败'],['cancelled','取消']]){
   if(count(k))summary.push(name+' '+count(k))
  }
- return '<section class="panel row batch"><strong>'+(latest.args.mode==='batch'?'批量图生视频':'整集生成')+'</strong><span>'+summary.join('　')+'</span><span class="grow"></span>'+controls+'<progress aria-label="已结束任务" max="'+items.length+'" value="'+finished+'"></progress></section>'
+ return '<section class="panel row batch"><strong>'+(latest.args.mode==='batch'?'批量图生视频':'整集生成')+'</strong><span>'+summary.join('　')+'</span><span class="grow"></span>'+controls+'<progress aria-label="已结束任务" max="'+items.length+'" value="'+finished+'"></progress><small id="eta" data-batch="'+batch+'"></small></section>'
 }
 async function run(kind,batch=false){
  if(kind==='script'&&!p.model&&$('writer')?.value){p.model=$('writer').value;mark()}
@@ -354,9 +387,11 @@ function jobCard(j,i){
  const no=p.shots.findIndex(s=>s.id===j.shot),r=j.result
  const title={comic:'漫剧编排',script:'剧本与分镜',image:'关键帧',video:j.args?.batch?'自动合成整集':'整集样片',probe:'静帧自检',wan:'单镜视频 · 2.04 秒'}[j.kind]+(j.args?.voice?' · 中文配音':'')
  const state={done:'已完成',failed:'失败',queued:'等待中',paused:'已暂停',running:'运行中',cancelled:'已取消'}[j.state]
+ const timing=j.started&&j.state==='running'?'<small data-started="'+j.started+'"></small>':
+  j.started&&j.finished&&['done','failed'].includes(j.state)?'<small>耗时 '+clockText(j.finished-j.started)+'</small>':''
  const preview=r&&j.kind==='image'?'<a class="still" target="_blank" rel="noopener" href="/media/'+r+'"><img loading="lazy" alt="查看原图" src="/media/'+r+'"></a>':''
  const shotLink=no>=0?button('镜头 '+num(no),'selectShot('+no+')','mini link'):j.shot?'<small>历史镜头</small>':''
- let html='<section class="panel job" data-id="'+j.id+'"><div class="row">'+preview+'<h3>'+title+'</h3>'+shotLink+'<span class="badge '+j.state+'">'+state+'</span><small class="job-id">'+j.id.slice(0,8)+'</small><span class="grow"></span>'
+ let html='<section class="panel job" data-id="'+j.id+'"><div class="row">'+preview+'<h3>'+title+'</h3>'+shotLink+'<span class="badge '+j.state+'">'+state+'</span>'+timing+'<small class="job-id">'+j.id.slice(0,8)+'</small><span class="grow"></span>'
  if(['queued','paused'].includes(j.state))html+=button('取消',"change("+i+",'cancel')")
  if(['failed','cancelled'].includes(j.state))html+=button('重试原任务',"change("+i+",'retry')")
  if(r&&j.kind==='wan'&&no>=0&&j.args){
@@ -444,5 +479,6 @@ $('save').onclick=async()=>{await save();toast('已保存到本机')}
 $('projects').onchange=e=>openProject(e.target.value)
 $('refresh').onclick=detect
 $('backup').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(p,null,2)],{type:'application/json'}));a.download=p.name+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
+setInterval(()=>{if(tab===3)tickTasks()},1000)
 ;(async()=>{await detect();await openProject();setInterval(()=>poll().catch(()=>{$('queue').textContent='服务连接中断'}),2500);setTimeout(()=>{if(tab!==0)detect()},18000)})()
 

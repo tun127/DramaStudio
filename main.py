@@ -30,9 +30,22 @@ def db():
 
 with db() as c:
     c.executescript("""
+    CREATE TABLE IF NOT EXISTS job_times(job TEXT PRIMARY KEY,started INTEGER,finished INTEGER);
     CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY,rev INTEGER,body TEXT,updated REAL);
     CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,project TEXT,shot TEXT,kind TEXT,
         state TEXT,args TEXT,external TEXT DEFAULT '',result TEXT DEFAULT '',error TEXT DEFAULT '');
+    CREATE INDEX IF NOT EXISTS jobs_project ON jobs(project);
+    CREATE INDEX IF NOT EXISTS jobs_state ON jobs(state);
+    CREATE TRIGGER IF NOT EXISTS jobs_timer_start AFTER UPDATE OF state ON jobs
+    WHEN NEW.state='running' AND OLD.state!='running'
+    BEGIN
+        INSERT OR REPLACE INTO job_times(job,started,finished) VALUES(NEW.id,unixepoch(),NULL);
+    END;
+    CREATE TRIGGER IF NOT EXISTS jobs_timer_stop AFTER UPDATE OF state ON jobs
+    WHEN OLD.state='running' AND NEW.state IN ('done','failed')
+    BEGIN
+        UPDATE job_times SET finished=unixepoch() WHERE job=NEW.id;
+    END;
     """)
 
 def image(data,key):
@@ -327,7 +340,9 @@ def job_details(j):
 def jobs(key:str):
     with db() as c:
         return [{**dict(j),'args':job_details(j),
-                'result':json.loads(j['result']) if j['result'] else None} for j in c.execute('select * from jobs where project=? order by rowid desc',(key,))]
+                'result':json.loads(j['result']) if j['result'] else None} for j in c.execute("""
+                    select jobs.*,t.started,t.finished from jobs left join job_times t on t.job=jobs.id
+                    where jobs.project=? order by jobs.rowid desc""",(key,))]
 
 @app.post('/api/change/{key}')
 def change(key:str,b:dict):
