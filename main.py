@@ -272,6 +272,7 @@ def compose(p,s):
 def validate_shot(c,key,s):
     if type(s.get('duration')) is not int or not 1<=s['duration']<=15:
         raise HTTPException(400,'每镜时长应为 1 到 15 整秒')
+    if s.get('take') in ('pan','hold'): return
     clip=s.get('clip')
     if clip:
         if not isinstance(clip,str) or not re.fullmatch(r'[0-9a-f]{32}\.mp4',clip):
@@ -306,7 +307,8 @@ def queue_batch(c,p,mode):
     # avoid swapping the image and video models for every shot.
     for i,s in enumerate(p['shots'],1):
         skip=s.get('locked') or s.get('clip')
-        if not episode and (skip or not s.get('file')): continue
+        still=s.get('take') in ('pan','hold')
+        if not episode and (skip or still or not s.get('file')): continue
         if episode: validate_shot(c,key,s)
         if s.get('file'):
             if not re.fullmatch(r'[0-9a-f]{32}\.png',s['file']) or not (MEDIA/s['file']).is_file():
@@ -318,7 +320,8 @@ def queue_batch(c,p,mode):
             image_id=enqueue_job('image',s['id'],dict(prompt=compose(p,s),seed=int(s['seed']),
                 size=[576,1024] if p.get('hd') else [432,768]))
             s['file']=image_id+'.png'
-        if not skip and (mode not in ('quick','highlight') or (mode=='highlight' and i==1)):
+        wants_motion=s.get('take')=='wan' or mode not in ('quick','highlight') or (mode=='highlight' and i==1)
+        if not skip and not still and wants_motion:
             targets.append(s)
     for s in targets:
         s['clip']=enqueue_job('wan',s['id'],wan_args(s))+'.mp4'

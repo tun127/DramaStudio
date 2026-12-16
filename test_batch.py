@@ -31,6 +31,19 @@ class BatchTests(unittest.TestCase):
         url=self.url.replace('/jobs/','/batches/')+'/'+batch+'/cancel'
         self.assertEqual(client.post(url).json(),2)
         self.assertFalse(m.step())
+    def test_per_shot_policy(self):
+        self.shots[0].update(take='hold',clip='unused.mp4')
+        self.shots[1].update(take='pan',file='')
+        self.shots[2].update(take='wan')
+        p=client.post('/api/save',json=dict(name='test',shots=self.shots,people=[],places=[],style='',comicMode='quick')).json()
+        self.url='/api/jobs/'+p['id']
+        self.assertEqual(self.submit('episode').json(),3)
+        jobs=self.jobs()
+        self.assertEqual([(j['kind'],j['shot']) for j in jobs],[('image','1'),('wan','2'),('video','')])
+        saved=client.get('/api/projects/'+p['id']).json()
+        self.assertEqual(saved['shots'][0]['clip'],'unused.mp4')
+        client.post('/api/batches/'+p['id']+'/'+jobs[0]['args']['batch']+'/cancel')
+
     def test_atomic(self):
         self.shots[-1]['prompt']=''
         self.create()

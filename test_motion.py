@@ -5,6 +5,18 @@ from PIL import Image
 from render import timeline
 
 class Timing(unittest.TestCase):
+    def test_preserve_original_clip(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder)
+            Image.linear_gradient('L').convert('RGB').save(root/'a.png')
+            shot=dict(duration=1,file='a.png',clip='unused.mp4',take='hold')
+            static=[f.getpixel((60,60)) for f in timeline(root,shot,pan=True)]
+            self.assertEqual(len(set(static)),1)
+            shot['take']='pan'
+            moving=[f.getpixel((60,60)) for f in timeline(root,shot)]
+            self.assertGreater(len(set(moving)),1)
+            self.assertEqual(shot['clip'],'unused.mp4')
+
     def test_rate(self):
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder)

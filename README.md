@@ -100,3 +100,7 @@ main.py 管理 SQLite、任务和接口。engines.py 管理本机模型调用和
     python library_backup.py D:\DramaStudio\backups\example.zip --restore-to D:\DramaStudio\recovered\data
 
 恢复后先检查内容，再停服并将 DRAMA_DATA 指向新目录启动。快照中的排队任务可能继续执行。
+
+### 逐镜调整动态效果
+
+「本镜出片方式」默认跟随整集。在快速运镜模式下把重点镜头设为「优先 Wan」，再选「一键生成整集」可只为重点镜头生成视频。出现形变时将该镜切换成原图推拉或固定画面，点击「导出整集」即可重新剪辑。已有片段仍保留，随时可切换回来。「导出整集」不会调用模型补片。

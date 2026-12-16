@@ -237,19 +237,26 @@ document.addEventListener('keydown',e=>{
   e.preventDefault();selectShot(pos+(e.key==='ArrowRight'?1:-1))
  }
 })
+function stillOnly(s){return ['hold','pan'].includes(s.take)}
+function takeOptions(s){
+ const items={auto:'跟随整集 · 有片段时复用',wan:'优先 Wan · 缺片时生成',pan:'只用原图 · 缓慢推拉',hold:'只用原图 · 固定画面'}
+ return '<label class="field">本镜出片方式<select '+(s.locked?'disabled':'')+' onchange="current().take=this.value;mark();show()">'+
+  Object.entries(items).map(([k,label])=>'<option value="'+k+'" '+(s.take===k?'selected':'')+'>'+label+'</option>').join('')+'</select></label>'+
+  (stillOnly(s)&&s.clip?'<small>本镜视频已保留，切回跟随整集可恢复。</small>':'')
+}
 function board(){
  const s=current(),lock=s.locked
  const f=(label,k,n=0)=>field(label,'shots.'+pos+'.'+k,s[k],n,lock)
  const count=p.shots.length
- const stats=p.shots.filter(x=>x.file).length+' / '+count+' 已选图　·　'+p.shots.filter(x=>x.clip).length+' 动态　·　<span id="totalSeconds">'+totalSeconds()+'</span> 秒'
+ const stats=p.shots.filter(x=>x.file).length+' / '+count+' 已选图　·　'+p.shots.filter(x=>x.clip&&!stillOnly(x)).length+' 动态　·　<span id="totalSeconds">'+totalSeconds()+'</span> 秒'
  const actions=button('通读分镜','readBoard()')+(p.comicMode?'<select aria-label="整集制作模式" onchange="p.comicMode=this.value;mark()">'+modeOptions(p.comicMode)+'</select>':'')+'<label class="voice"><input type="checkbox" '+(p.voice?'checked':'')+' onchange="p.voice=this.checked;mark()">中文配音</label>'+button('批量补图',"run('image',true)")+button('批量图生视频',"startBatch('batch')")+
    button('导出整集',"run('video')")+button(icon('M5 4l14 8-14 8z')+'一键生成整集',"startBatch('episode')",'primary')
  const strip=p.shots.map((x,i)=>
   '<button class="thumb '+(i===pos?'on':'')+'" aria-pressed="'+(i===pos)+'" aria-label="镜头 '+num(i)+'" title="'+esc(x.prompt||'待填写')+'" onclick="selectShot('+i+')">'+
   (x.file?'<img loading="lazy" alt="" src="/media/'+x.file+'">':'待选图')+
   '<span><b>'+num(i)+'</b><em><i id="duration'+i+'">'+x.duration+'</i>s</em></span>'+
-  (x.clip||x.locked?'<small>'+(x.clip?'▶ ':'')+(x.locked?'锁定':'')+'</small>':'')+'</button>').join('')
- const preview=s.clip?'<video controls playsinline preload="metadata" poster="/media/'+s.file+'" src="/media/'+s.clip+'"></video>':
+  (x.clip||x.locked||stillOnly(x)?'<small>'+(stillOnly(x)?(x.take==='hold'?'静帧 ':'推拉 '):x.clip?'▶ ':'')+(x.locked?'锁定':'')+'</small>':'')+'</button>').join('')
+ const preview=s.clip&&!stillOnly(s)?'<video controls playsinline preload="metadata" poster="/media/'+s.file+'" src="/media/'+s.clip+'"></video>':
    s.file?'<img alt="镜头 '+num(pos)+' 预览" src="/media/'+s.file+'">':'<div class="empty">'+icon('M3 4h18v16H3z M3 17l6-6 4 4 3-3 5 5 M15 8h1')+'<p>等待生成关键帧</p>'+button('导入图片',"$('pic').click()",'',lock)+'</div>'
  const versions=s.files.map((x,n)=>'<button aria-label="使用图片版本 '+(n+1)+'" class="'+(x===s.file?'on':'')+'" onclick="choose('+n+')" '+(lock?'disabled':'')+'><img alt="" src="/media/'+x+'"></button>').join('')
  return '<div class="board-head"><div><h1>'+esc(p.name)+'</h1><small>'+stats+'</small></div><div class="actions">'+actions+'</div></div>'+
@@ -261,10 +268,10 @@ function board(){
  '<div class="jump"><label>镜头<select aria-label="跳转镜头" onchange="selectShot(Number(this.value))">'+p.shots.map((x,i)=>'<option value="'+i+'" '+(i===pos?'selected':'')+'>'+num(i)+' / '+count+'</option>').join('')+'</select></label>'+
  button('‹','selectShot(pos-1)','mini',!pos)+button('›','selectShot(pos+1)','mini',pos===count-1)+'</div></div>'+
  '<div class="editor" data-tool="'+tool+'"><section class="panel monitor"><div class="preview">'+preview+'<div class="caption" id="cap">'+esc(s.line)+'</div></div>'+
- '<div class="row"><small>'+(s.clip?'动态预览':'关键帧预览')+'　·　9:16</small><span class="grow"></span>'+button('导入图片',"$('pic').click()",'mini',lock)+'</div></section>'+
+ '<div class="row"><small>'+(s.clip&&!stillOnly(s)?'动态预览':'关键帧预览')+'　·　9:16</small><span class="grow"></span>'+button('导入图片',"$('pic').click()",'mini',lock)+'</div></section>'+
  '<div class="tool-switch">'+['edit','side'].map((k,i)=>'<button data-name="'+k+'" aria-pressed="'+(tool===k)+'" onclick="setTool(this.dataset.name)">'+['编辑镜头','生成素材'][i]+'</button>').join('')+'</div>'+
  '<section class="panel edit"><div class="row"><h2>镜头 '+num(pos)+'</h2><span class="grow"></span>'+button(lock?'解锁':'锁定','current().locked=!current().locked;mark();show()','mini')+'</div>'+
- '<div class="row">'+f('景别与运镜','view')+f('时长（1–15 秒）','duration')+'</div><div class="row">'+f('场景','scene')+f('角色 · 逗号分隔','cast')+'</div>'+f('画面描述','prompt',3)+f('台词与字幕','line',2)+
+ '<div class="row">'+f('景别与运镜','view')+f('时长（1–15 秒）','duration')+'</div><div class="row">'+f('场景','scene')+f('角色 · 逗号分隔','cast')+'</div>'+f('画面描述','prompt',3)+f('台词与字幕','line',2)+takeOptions(s)+
  '<div class="row reorder">'+button('前移','move(-1)','mini',!pos)+button('后移','move(1)','mini',pos===count-1)+'<span class="grow"></span>'+button('＋ 插入','addShot()','mini')+button('删除','removeShot()','mini danger',lock||count===1)+'</div></section>'+
  '<section class="panel side"><div class="row"><h2>生成图片</h2><span class="grow"></span><small>Z-Image Turbo</small></div>'+
  '<div class="pair">'+button('生成此镜',"run('image')",'primary',lock)+button('换种子生成',"current().seed=rand();mark();show();run('image')",'',lock)+'</div>'+
@@ -289,15 +296,15 @@ async function upload(file){
 async function startBatch(mode){
  const episode=mode==='episode'
  const targets=p.shots.filter(x=>!x.locked&&!x.clip&&(episode||x.file))
- const videos=episode&&p.comicMode==='quick'?0:episode&&p.comicMode==='highlight'?Number(targets.includes(p.shots[0])):targets.length
+ const videos=targets.filter(x=>!stillOnly(x)&&(!episode||x.take==='wan'||!['quick','highlight'].includes(p.comicMode)||(p.comicMode==='highlight'&&x===p.shots[0]))).length
  const missing=targets.filter(x=>!x.file).length
- if(!episode&&!targets.length)return toast('请先选图，已锁定或已采用片段的镜头会跳过')
+ if(!episode&&!videos)return toast('请先选图，锁定、只用原图或已采用片段的镜头会跳过')
  const project=p.id
  const snapshot=()=>JSON.stringify([p.shots,p.comicMode,p.voice,p.music,p.musicLevel,p.fitMotion,p.visualGuide,p.style,p.people,p.places,p.hd])
  const revision=snapshot()
  const hint=episode
-  ? '按当前分镜补 '+missing+' 张图、生成 '+videos+' 段视频，自动导出 '+totalSeconds()+' 秒整集。'+(p.voice?'配音长于镜头时自动延长。':p.music&&p.music!=='off'?'仅配乐。':'无声。')+'锁定镜头保持原样，已有片段直接复用。'+(videos?(p.fitMotion?'每段约 2 秒，最多慢放至约 4 秒，余下定格。':'每段动态约 2 秒，余下时间定格。'):'')
-  : '将串行生成 '+targets.length+' 个片段，每段约 2 秒。完成后自动采用，跳过已锁定、无图和已采用片段的镜头。'
+  ? '按当前分镜补 '+missing+' 张图、生成 '+videos+' 段视频，自动导出 '+totalSeconds()+' 秒整集。'+(p.voice?'配音长于镜头时自动延长。':p.music&&p.music!=='off'?'仅配乐。':'无声。')+'保留锁定和逐镜设置，按需复用已有片段。'+(videos?(p.fitMotion?'每段约 2 秒，最多慢放至约 4 秒，余下定格。':'每段动态约 2 秒，余下时间定格。'):'')
+  : '将串行生成 '+videos+' 个片段，每段约 2 秒。完成后自动采用，跳过已锁定、只用原图、无图和已采用片段的镜头。'
  if(!await ask(episode?'一键生成整集':'批量图生视频',hint+' 多镜头可能耗时较长，可在任务页停止排队。','开始生成'))return
  if(!await checkLocal(missing>0,videos>0,episode,!!p.voice))return
  if(project!==p.id||snapshot()!==revision)return toast('分镜已更新，请重新确认')

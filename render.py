@@ -5,6 +5,9 @@ from pathlib import Path
 from subtitles import caption,segment,schedule,write_srt
 
 def timeline(folder,shot,pan=False,index=0,fit_motion=False):
+    if shot.get('take') in ('pan','hold'):
+        pan=shot['take']=='pan'
+        shot=dict(shot,clip='')
     remaining=shot['duration']*24
     last=None
     if shot.get('clip'):
