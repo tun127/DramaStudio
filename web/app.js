@@ -223,7 +223,7 @@ function board(){
  const f=(label,k,n=0)=>field(label,'shots.'+pos+'.'+k,s[k],n,lock)
  const count=p.shots.length
  const stats=p.shots.filter(x=>x.file).length+' / '+count+' 已选图　·　'+p.shots.filter(x=>x.clip).length+' 动态　·　<span id="totalSeconds">'+totalSeconds()+'</span> 秒'
- const actions=(p.comicMode?'<select aria-label="整集制作模式" onchange="p.comicMode=this.value;mark()">'+modeOptions(p.comicMode)+'</select>':'')+'<label class="voice"><input type="checkbox" '+(p.voice?'checked':'')+' onchange="p.voice=this.checked;mark()">中文配音</label>'+button('批量补图',"run('image',true)")+button('批量图生视频',"startBatch('batch')")+
+ const actions=button('通读分镜','readBoard()')+(p.comicMode?'<select aria-label="整集制作模式" onchange="p.comicMode=this.value;mark()">'+modeOptions(p.comicMode)+'</select>':'')+'<label class="voice"><input type="checkbox" '+(p.voice?'checked':'')+' onchange="p.voice=this.checked;mark()">中文配音</label>'+button('批量补图',"run('image',true)")+button('批量图生视频',"startBatch('batch')")+
    button('导出整集',"run('video')")+button(icon('M5 4l14 8-14 8z')+'一键生成整集',"startBatch('episode')",'primary')
  const strip=p.shots.map((x,i)=>
   '<button class="thumb '+(i===pos?'on':'')+'" aria-pressed="'+(i===pos)+'" aria-label="镜头 '+num(i)+'" title="'+esc(x.prompt||'待填写')+'" onclick="selectShot('+i+')">'+
@@ -450,6 +450,7 @@ async function poll(){
    following=null
    if(task.result&&tab===3&&!dirty&&!saving){
     await openProject(task.result.project,task.result.review?1:3)
+    if(task.result.review&&p.id===task.result.project&&tab===1)readBoard()
     setTimeout(poll,0)
     return
    }

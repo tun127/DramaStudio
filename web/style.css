@@ -178,3 +178,9 @@ progress::-webkit-progress-bar{background:#353b44;border-radius:6px}progress::-w
 @media(max-width:1160px){header{gap:5px}header button{padding-inline:8px}}
 @media(max-width:400px){header button{font-size:12px;padding-inline:6px}#sync{max-width:80px}}
 #backupResult{overflow-wrap:anywhere}
+
+#readBox{width:min(760px,94vw);max-height:85vh}
+#readList{display:grid;gap:8px;grid-template-columns:minmax(0,1fr)}
+#readList button{display:grid;text-align:left;gap:4px;white-space:normal;overflow-wrap:anywhere;height:auto;padding:14px}
+#readList span{font-size:13px;color:var(--muted)}
+#readList em{font-style:normal;color:var(--accent)}
