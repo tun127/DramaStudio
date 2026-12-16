@@ -183,8 +183,8 @@ def wan_args(s):
 
 def queue_batch(c,p,mode):
     key=p['id']
-    if c.execute("select 1 from jobs where project=? and state in ('queued','running')",(key,)).fetchone():
-        raise HTTPException(409,'本项目还有任务，请等队列结束后再提交')
+    if c.execute("select 1 from jobs where project=? and state in ('queued','running','paused')",(key,)).fetchone():
+        raise HTTPException(409,'请先完成或停止本项目正在执行或暂停的批次')
     batch=uid()
     count=0
     def enqueue_job(kind,sid,args):
@@ -223,11 +223,39 @@ def queue_batch(c,p,mode):
     if not count: raise HTTPException(400,'没有已选图且待生成的未锁定镜头')
     return count
 
-@app.post('/api/batches/{key}/{batch}/cancel')
-def cancel_batch(key:str,batch:str):
+def retry_job(c,job):
+    args=json.loads(job['args'])
+    batch=args.get('batch') if isinstance(args,dict) else None
+    # Pausing applies to the entire batch, including retries.
+    if batch and c.execute("""select 1 from jobs where project=? and state='paused'
+                              and json_extract(args,'$.batch')=?""",(job['project'],batch)).fetchone():
+        raise HTTPException(409,'请先继续已暂停的批次')
+    if c.execute("""select 1 from jobs where project=? and shot=? and kind=?
+                    and state in ('queued','running','paused') and id!=?""",
+                 (job['project'],job['shot'],job['kind'],job['id'])).fetchone():
+        raise HTTPException(409,'已有同类任务正在执行或等待中')
+    c.execute("""update jobs set state='queued',
+                 external=case when error like '出图失败%' or error like '视频执行失败%' then '' else external end,
+                 error='' where id=? and state in ('failed','cancelled')""",(job['id'],))
+
+
+@app.post('/api/batches/{key}/{batch}/{action}')
+def batch_action(key:str,batch:str,action:str):
     with db() as c:
-        return c.execute("""update jobs set state='cancelled' where project=? and state='queued'
-                            and json_extract(args,'$.batch')=?""",(key,batch)).rowcount
+        scope="project=? and json_extract(args,'$.batch')=?"
+        if action=='retry':
+            rows=c.execute("select * from jobs where "+scope+" and state='failed' order by rowid",
+                           (key,batch)).fetchall()
+            for job in rows: retry_job(c,job)
+            return len(rows)
+        # A running GPU job always finishes. Paused jobs survive process restarts.
+        states={'pause':('paused','queued','queued'),
+                'resume':('queued','paused','paused'),
+                'cancel':('cancelled','queued','paused')}
+        if action not in states: raise HTTPException(400,'未知批次操作')
+        target,a,b=states[action]
+        return c.execute("update jobs set state=? where "+scope+" and state in (?,?)",
+                         (target,key,batch,a,b)).rowcount
 
 @app.post('/api/jobs/{key}')
 def enqueue(key:str,b:dict):
@@ -279,7 +307,7 @@ def enqueue(key:str,b:dict):
         if not tasks: raise HTTPException(400,'没有可处理的镜头，请检查锁定状态')
         count=0
         for sid,args in tasks:
-            if c.execute("select 1 from jobs where project=? and shot=? and kind=? and state in ('queued','running')",(key,sid,kind)).fetchone(): continue
+            if c.execute("select 1 from jobs where project=? and shot=? and kind=? and state in ('queued','running','paused')",(key,sid,kind)).fetchone(): continue
             c.execute('insert into jobs(id,project,shot,kind,state,args) values(?,?,?,?,?,?)',(uid(),key,sid,kind,'queued',dump(args)))
             count+=1
         return count
@@ -300,12 +328,12 @@ def jobs(key:str):
 @app.post('/api/change/{key}')
 def change(key:str,b:dict):
     with db() as c:
-        if b['action']=='cancel':
-            c.execute("update jobs set state='cancelled' where id=? and state='queued'",(key,))
-        else:
-            c.execute("""update jobs set state='queued',
-                         external=case when error like '出图失败%' or error like '视频执行失败%' then '' else external end,
-                         error='' where id=? and state in ('failed','cancelled')""",(key,))
+        if b.get('action')=='cancel':
+            c.execute("update jobs set state='cancelled' where id=? and state in ('queued','paused')",(key,))
+        elif b.get('action')=='retry':
+            job=c.execute("select * from jobs where id=? and state in ('failed','cancelled')",(key,)).fetchone()
+            if job: retry_job(c,job)
+        else: raise HTTPException(400,'未知任务操作')
     return True
 
 @app.get('/')

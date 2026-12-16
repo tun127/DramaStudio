@@ -168,7 +168,7 @@ function comicProgress(){
  const final=group.find(j=>j.kind==='video')
  const running=group.find(j=>j.state==='running')
  const done=group.filter(j=>j.state==='done').length
- const status=final?.result?'漫剧已完成':group.some(j=>j.state==='failed')?'有任务失败，请检查下方记录':running?({image:'正在绘制关键帧',wan:'正在生成动态片段',video:final?.args.voice?'正在配音与合成':'正在合成'})[running.kind]:group.some(j=>j.state==='queued')?'排队中':'批次已停止'
+ const status=final?.result?'漫剧已完成':group.some(j=>j.state==='failed')?'有任务失败，请检查下方记录':running?({image:'正在绘制关键帧',wan:'正在生成动态片段',video:final?.args.voice?'正在配音与合成':'正在合成'})[running.kind]:group.some(j=>j.state==='paused')?'批次已暂停':group.some(j=>j.state==='queued')?'排队中':'批次已停止'
  return '<div class="comic-result"><div><h2>'+status+'</h2><small>'+esc(modes[p.comicMode])+' · '+done+' / '+group.length+' 项已完成</small></div>'+
  (final?.result?'<a class="download" href="/media/'+final.result+'" download="DramaStudio-'+final.id.slice(0,8)+'.mp4">下载漫剧 MP4</a>':'')+
  button('查看分镜','show(1)')+'</div>'
@@ -282,13 +282,32 @@ async function stopBatch(batch){
   toast('已取消 '+n+' 个排队任务');await poll()
  }
 }
+async function controlBatch(batch,action){
+ const id=p.id
+ const count=await api('batches/'+id+'/'+batch+'/'+action,{})
+ if(id!==p.id)return
+ const label={pause:'已暂停排队，当前任务将完成',resume:'已恢复排队',retry:'已重新排队失败项'}
+ toast(count?label[action]+' · '+count+' 项':'没有需要处理的任务')
+ await poll()
+}
 function batchStatus(){
- const latest=jobs.find(j=>j.args?.batch)
+ const latest=jobs.find(j=>j.args?.batch&&['paused','running','queued'].includes(j.state))||jobs.find(j=>j.args?.batch)
  if(!latest)return ''
  const batch=latest.args.batch, items=jobs.filter(j=>j.args?.batch===batch)
  const count=state=>items.filter(j=>j.state===state).length
  const finished=count('done')+count('failed')+count('cancelled')
- return '<section class="panel row batch"><strong>'+(latest.args.mode==='batch'?'批量图生视频':'整集生成')+'</strong>完成 '+count('done')+' / '+items.length+'　运行 '+count('running')+'　排队 '+count('queued')+'　失败 '+count('failed')+'　取消 '+count('cancelled')+'<span class="grow"></span>'+(count('queued')?button('停止排队',"stopBatch('"+batch+"')"):'')+'<progress aria-label="已结束任务" max="'+items.length+'" value="'+finished+'"></progress></section>'
+ const action=(label,key)=>button(label,"controlBatch('"+batch+"','"+key+"')")
+ const controls=[
+  count('queued')?action('暂停排队','pause'):'',
+  count('paused')?action('继续排队','resume'):'',
+  count('failed')&&!count('paused')?action('重试失败项','retry'):'',
+  count('queued')||count('paused')?button('停止排队',"stopBatch('"+batch+"')"):''
+ ].join('')
+ const summary=['完成 '+count('done')+' / '+items.length,'运行 '+count('running'),'排队 '+count('queued')]
+ for(const [k,name] of [['paused','暂停'],['failed','失败'],['cancelled','取消']]){
+  if(count(k))summary.push(name+' '+count(k))
+ }
+ return '<section class="panel row batch"><strong>'+(latest.args.mode==='batch'?'批量图生视频':'整集生成')+'</strong><span>'+summary.join('　')+'</span><span class="grow"></span>'+controls+'<progress aria-label="已结束任务" max="'+items.length+'" value="'+finished+'"></progress></section>'
 }
 async function run(kind,batch=false){
  if(kind==='script'&&!p.model&&$('writer')?.value){p.model=$('writer').value;mark()}
@@ -311,7 +330,7 @@ async function useClip(i){
 let filter='all',limit=12
 const filters=[
  ['all','全部',()=>true],
- ['active','进行中',j=>['queued','running'].includes(j.state)],
+ ['active','进行中',j=>['queued','running','paused'].includes(j.state)],
  ['failed','失败',j=>j.state==='failed'],
  ['script','剧本',j=>['script','comic'].includes(j.kind)],
  ['image','图片',j=>j.kind==='image'],
@@ -334,11 +353,11 @@ function history(){
 function jobCard(j,i){
  const no=p.shots.findIndex(s=>s.id===j.shot),r=j.result
  const title={comic:'漫剧编排',script:'剧本与分镜',image:'关键帧',video:j.args?.batch?'自动合成整集':'整集样片',probe:'静帧自检',wan:'单镜视频 · 2.04 秒'}[j.kind]+(j.args?.voice?' · 中文配音':'')
- const state={done:'已完成',failed:'失败',queued:'等待中',running:'运行中',cancelled:'已取消'}[j.state]
+ const state={done:'已完成',failed:'失败',queued:'等待中',paused:'已暂停',running:'运行中',cancelled:'已取消'}[j.state]
  const preview=r&&j.kind==='image'?'<a class="still" target="_blank" rel="noopener" href="/media/'+r+'"><img loading="lazy" alt="查看原图" src="/media/'+r+'"></a>':''
  const shotLink=no>=0?button('镜头 '+num(no),'selectShot('+no+')','mini link'):j.shot?'<small>历史镜头</small>':''
  let html='<section class="panel job" data-id="'+j.id+'"><div class="row">'+preview+'<h3>'+title+'</h3>'+shotLink+'<span class="badge '+j.state+'">'+state+'</span><small class="job-id">'+j.id.slice(0,8)+'</small><span class="grow"></span>'
- if(j.state==='queued')html+=button('取消',"change("+i+",'cancel')")
+ if(['queued','paused'].includes(j.state))html+=button('取消',"change("+i+",'cancel')")
  if(['failed','cancelled'].includes(j.state))html+=button('重试原任务',"change("+i+",'retry')")
  if(r&&j.kind==='wan'&&no>=0&&j.args){
   const s=p.shots[no],used=s.clip===r
@@ -349,7 +368,7 @@ function jobCard(j,i){
  const movie=r&&['video','wan','probe'].includes(j.kind)
  if(movie)html+='<a download="DramaStudio-'+j.kind+'-'+j.id.slice(0,8)+'.mp4" href="/media/'+r+'">下载 MP4</a>'
  html+='</div>'
- if(j.kind==='comic'&&j.state==='running')html+='<p>本机模型正在编写四镜旁白，完成后将自动出图、配音和导出。</p>'
+ if(j.kind==='comic'&&j.state==='running')html+='<p>本机模型正在编写分镜旁白，完成后将自动出图、配音和导出。</p>'
  if(j.error)html+='<p class="error">'+esc(j.error)+'</p>'
  if(j.args&&j.kind!=='video')html+='<details><summary>生成参数</summary><pre>'+esc(JSON.stringify(j.args,null,2))+'</pre></details>'
  if(r&&j.kind==='script'){
@@ -410,7 +429,7 @@ async function poll(){
  if(adopted){added=true;toast('已自动采用 '+adopted+' 个动态片段')}
  else if(added)toast('新图片已加入镜头版本')
  if(((changed||added)&&tab===3)||(tab===1&&added&&!document.activeElement.dataset.path))show()
- $('queue').textContent='队列 '+jobs.filter(x=>['queued','running'].includes(x.state)).length+'　失败 '+jobs.filter(x=>x.state==='failed').length
+ $('queue').textContent='队列 '+jobs.filter(x=>['queued','running','paused'].includes(x.state)).length+'　失败 '+jobs.filter(x=>x.state==='failed').length
  }finally{polling=false}
 }
 async function detect(){
