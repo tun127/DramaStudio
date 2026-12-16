@@ -58,7 +58,7 @@ async function openProject(key,t=1){
  await save()
  const list=await api('projects')
  if(!list.length)return create(true)
- p=await api('projects/'+(key||list[0].id));pos=0;tool='edit';jobs=[]
+ p=await api('projects/'+(key||list[0].id));pos=0;tool='edit';filter='all';limit=12;jobs=[]
  $('projects').innerHTML=list.map(x=>'<option value="'+x.id+'">'+esc(x.name)+'</option>').join('')
  $('projects').value=p.id;$('sync').textContent='已保存 · v'+p.rev
  $('queue').disabled=false;show(t);await poll()
@@ -95,8 +95,20 @@ function show(t=tab){
  const switched=t!==tab
  tab=t
  $('tabs').innerHTML=labels.map((n,i)=>'<button aria-current="'+(i===tab?'page':'false')+'" onclick="show('+i+')">'+icon(paths[i])+n+'</button>').join('')
+ const opened=tab===3?[...document.querySelectorAll('.job details[open]')].map(el=>[el.closest('.job').dataset.id,el.querySelector('summary').textContent,el.querySelector('video')]):[]
  $('main').dataset.tab=tab
  $('main').innerHTML=[story,board,assets,history][tab]()
+ for(const [id,title,video] of opened){
+  const detail=[...document.querySelectorAll('.job[data-id="'+id+'"] details')].find(el=>el.querySelector('summary').textContent===title)
+  if(detail){
+   detail.open=true
+   if(video){
+    const resume=!video.paused
+    detail.querySelector('video').replaceWith(video)
+    if(resume)video.play().catch(()=>{})
+   }
+  }
+ }
  if(switched)window.scrollTo(0,0)
  if(tab===1){
   const strip=document.querySelector('.strip'),thumb=strip.querySelector('.on')
@@ -200,7 +212,7 @@ async function startBatch(mode){
  await save()
  const n=await api('jobs/'+project,{kind:mode,rev:p.rev})
  toast('已加入 '+n+' 个任务')
- show(3);await poll()
+ filterJobs('all');await poll()
 }
 async function stopBatch(batch){
  const project=p.id
@@ -214,14 +226,15 @@ function batchStatus(){
  if(!latest)return ''
  const batch=latest.args.batch, items=jobs.filter(j=>j.args?.batch===batch)
  const count=state=>items.filter(j=>j.state===state).length
- return '<section class="panel row"><strong>'+(latest.args.mode==='episode'?'整集生成':'批量图生视频')+'</strong>完成 '+count('done')+' / '+items.length+'　运行 '+count('running')+'　排队 '+count('queued')+'　失败 '+count('failed')+'　取消 '+count('cancelled')+'<span class="grow"></span>'+(count('queued')?button('停止排队',"stopBatch('"+batch+"')"):'')+'</section>'
+ const finished=count('done')+count('failed')+count('cancelled')
+ return '<section class="panel row batch"><strong>'+(latest.args.mode==='episode'?'整集生成':'批量图生视频')+'</strong>完成 '+count('done')+' / '+items.length+'　运行 '+count('running')+'　排队 '+count('queued')+'　失败 '+count('failed')+'　取消 '+count('cancelled')+'<span class="grow"></span>'+(count('queued')?button('停止排队',"stopBatch('"+batch+"')"):'')+'<progress aria-label="已结束任务" max="'+items.length+'" value="'+finished+'"></progress></section>'
 }
 async function run(kind,batch=false){
  await save()
  const ids=batch?p.shots.filter(s=>!s.locked&&!s.file).map(s=>s.id):[current().id]
  const n=await api('jobs/'+p.id,{kind,rev:p.rev,ids})
  toast(n?'已加入 '+n+' 个任务':'任务已在队列中')
- if(kind!=='image')show(3)
+ if(kind!=='image')filterJobs('all')
  await poll()
 }
 async function useScript(i){
@@ -233,27 +246,55 @@ async function useClip(i){
  if(!s||s.locked||s.file!==j.args.file)return toast('请先解锁并选回该片段的原图')
  s.clip=j.result;pos=n;mark();await save();show(1);toast('已加入整集，可继续编辑或导出')
 }
+let filter='all',limit=12
+const filters=[
+ ['all','全部',()=>true],
+ ['active','进行中',j=>['queued','running'].includes(j.state)],
+ ['failed','失败',j=>j.state==='failed'],
+ ['script','剧本',j=>j.kind==='script'],
+ ['image','图片',j=>j.kind==='image'],
+ ['wan','单镜视频',j=>j.kind==='wan'],
+ ['video','整集',j=>j.kind==='video']
+]
+function filterJobs(key){
+ filter=key;limit=12;show(3)
+}
 function history(){
- return '<h1>任务与成片</h1><p>按提交顺序串行执行。样片为 720 × 1280，24 fps，已采用的视频与静图按分镜时长拼接、烧录字幕，无音轨。</p>'+batchStatus()+ (jobs.map((j,i)=>{
+ const test=filters.find(([key])=>key===filter)[2]
+ const items=jobs.map((j,i)=>({j,i})).filter(({j})=>test(j))
+ const buttons=filters.map(([key,name,predicate])=>
+  '<button aria-pressed="'+(key===filter)+'" onclick="filterJobs(this.dataset.filter)" data-filter="'+key+'">'+name+'<small>'+jobs.filter(predicate).length+'</small></button>').join('')
+ const more=items.length>limit?button('显示更多 · 还剩 '+(items.length-limit)+' 项','limit+=12;show(3)','more'):''
+ return '<div class="row task-title"><h1>任务与成片</h1><small>竖屏 720 × 1280　·　24 fps　·　字幕 / 无声</small></div>'+
+  batchStatus()+'<div class="filters" aria-label="任务筛选">'+buttons+'</div>'+
+  (items.slice(0,limit).map(({j,i})=>jobCard(j,i)).join('')||'<div class="panel blank">'+(jobs.length?'此分类暂无任务。':'暂无任务，可先在分镜工作台生成图片。')+'</div>')+more
+}
+function jobCard(j,i){
  const no=p.shots.findIndex(s=>s.id===j.shot),r=j.result
- let html='<section class="panel job"><div class="row"><h3>'+({script:'剧本与分镜',image:'关键帧 '+(no>=0?num(no):'· 历史镜头'),video:j.args?.batch?'自动合成整集':'整集样片',probe:'静帧链路自检',wan:'单镜 · 2.04 秒 '+(no>=0?' · 镜头 '+num(no):'')})[j.kind]+'</h3><b>'+({done:'已完成',failed:'失败',queued:'等待中',running:'执行中',cancelled:'已取消'})[j.state]+'</b><small>'+j.id.slice(0,8)+'</small><div class="grow"></div>'
+ const title={script:'剧本与分镜',image:'关键帧',video:j.args?.batch?'自动合成整集':'整集样片',probe:'静帧自检',wan:'单镜视频 · 2.04 秒'}[j.kind]
+ const state={done:'已完成',failed:'失败',queued:'等待中',running:'运行中',cancelled:'已取消'}[j.state]
+ const preview=r&&j.kind==='image'?'<a class="still" target="_blank" rel="noopener" href="/media/'+r+'"><img loading="lazy" alt="查看原图" src="/media/'+r+'"></a>':''
+ const shotLink=no>=0?button('镜头 '+num(no),'selectShot('+no+')','mini link'):j.shot?'<small>历史镜头</small>':''
+ let html='<section class="panel job" data-id="'+j.id+'"><div class="row">'+preview+'<h3>'+title+'</h3>'+shotLink+'<span class="badge '+j.state+'">'+state+'</span><small class="job-id">'+j.id.slice(0,8)+'</small><span class="grow"></span>'
  if(j.state==='queued')html+=button('取消',"change("+i+",'cancel')")
  if(['failed','cancelled'].includes(j.state))html+=button('重试原任务',"change("+i+",'retry')")
- if(r&&j.kind==='image')html+='<a target="_blank" href="/media/'+r+'"><img src="/media/'+r+'"></a>'
  if(r&&j.kind==='wan'&&no>=0&&j.args){
-  const s=p.shots[no], used=s.clip===r
-  html+=button(used?'已用于镜头 '+num(no):s.locked?'请解锁镜头':s.file!==j.args.file?'请选回原图':'用于镜头 '+num(no),'useClip('+i+')','primary',used||s.locked||s.file!==j.args.file)
+  const s=p.shots[no],used=s.clip===r
+  html+=button(used?'已采用':s.locked?'请解锁镜头':s.file!==j.args.file?'请选回原图':'用于镜头 '+num(no),'useClip('+i+')','primary',used||s.locked||s.file!==j.args.file)
  }
  if(r&&j.kind==='script')html+=button('采用此稿与资产','useScript('+i+')')
- if(r&&['video','wan','probe'].includes(j.kind))html+='<a download="DramaStudio.mp4" href="/media/'+r+'">下载 MP4</a>'
+ const movie=r&&['video','wan','probe'].includes(j.kind)
+ if(movie)html+='<a download="DramaStudio-'+j.kind+'-'+j.id.slice(0,8)+'.mp4" href="/media/'+r+'">下载 MP4</a>'
  html+='</div>'
  if(j.error)html+='<p class="error">'+esc(j.error)+'</p>'
  if(j.args&&j.kind!=='video')html+='<details><summary>生成参数</summary><pre>'+esc(JSON.stringify(j.args,null,2))+'</pre></details>'
- if(j.kind==='script'&&r?.warnings?.length)html+='<p>采用后请核对</p><ul>'+r.warnings.map(w=>'<li>'+esc(w)+'</li>').join('')+'</ul>'
- if(r&&j.kind==='script')html+='<pre>'+esc(r.script)+'</pre>'
- if(r&&['video','wan','probe'].includes(j.kind))html+='<video controls preload="none" src="/media/'+r+'"></video>'
+ if(r&&j.kind==='script'){
+  const warnings=r.warnings||[]
+  html+='<details><summary>查看剧本 · '+r.shots.length+' 镜'+(warnings.length?'　·　'+warnings.length+' 项待核对':'')+'</summary>'+
+   (warnings.length?'<ul>'+warnings.map(w=>'<li>'+esc(w)+'</li>').join('')+'</ul>':'')+'<pre>'+esc(r.script)+'</pre></details>'
+ }
+ if(movie)html+='<details><summary>播放视频</summary><video controls playsinline preload="none" src="/media/'+r+'"></video></details>'
  return html+'</section>'
- }).join('')||'<div class="panel">暂无任务。去分镜工作台导出整集。</div>')
 }
 async function change(i,action){await api('change/'+jobs[i].id,{action});await poll()}
 // Persist reviewed job IDs so reverting to a still survives the next poll.

@@ -121,3 +121,23 @@ summary{line-height:32px}.versions button{min-height:0;flex:none;overflow:hidden
  .editor{grid-template-rows:auto 1fr}
 }
 @media(max-width:680px){.editor .monitor{grid-row:auto}.editor{grid-template-rows:auto auto auto}.preview{max-width:150px}}
+/* Task list */
+.task-title h1{margin-bottom:0}.task-title{justify-content:space-between;margin-bottom:18px}
+.filters{display:flex;gap:6px;flex-wrap:wrap;margin:18px 0}
+.filters button{min-height:34px;padding:5px 10px;background:transparent;border-color:transparent;color:var(--muted);font-size:13px}
+.filters small{font-size:12px;color:inherit}
+.filters [aria-pressed=true]{background:#382f23;color:#ffda9f;border-color:#58462b}
+.job{padding:14px 18px;margin:9px 0;border-radius:11px}
+.job-id{font:12px Consolas,monospace;color:#a1aab9}
+.job .still{padding:0;border:0;overflow:hidden}
+.job .still img{height:52px;width:42px}
+.job .link{color:#ced4df;border:0;background:#272c33}
+.job details{margin-top:4px}.job video{width:100%;background:#0d0f11;border-radius:8px}
+.job pre{padding:14px;background:var(--well);border-radius:8px;color:#d0d6df;line-height:1.8}
+.job li{overflow-wrap:anywhere;color:#ebca99}.badge{border-radius:5px;font-size:12px;padding:3px 8px;background:#2b3038;color:#c1c8d2}
+.done{color:#9be0c3;background:#19372e}.failed{color:#ffb7ab;background:#49292c}.running,.queued{color:#ffda9f;background:#423524}
+.batch{color:var(--muted);font-size:13px}.batch strong{font-size:15px;color:var(--ink)}
+progress{width:100%;height:6px;appearance:none;border:none;accent-color:var(--accent)}
+progress::-webkit-progress-bar{background:#353b44;border-radius:6px}progress::-webkit-progress-value{background:var(--accent);border-radius:6px}
+.more{display:block;margin:18px auto}.blank{text-align:center;color:var(--muted);padding:42px 12px}
+@media(max-width:680px){.job{padding:12px}.job-id{display:none}.job button,.job a{font-size:12px;padding:5px 8px}.filters{gap:3px}.filters button{padding:5px 7px}.job .row{gap:6px}.job h3{font-size:14px}}
