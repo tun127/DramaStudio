@@ -116,7 +116,7 @@ function board(){
  '<div class="row">'+f('景别与运镜','view')+f('整集内时长 · 1–15 整秒','duration')+'</div><div class="row">'+f('场景名称','scene')+f('角色 · 逗号分隔','cast')+'</div>'+f('画面描述','prompt',3)+f('台词 / 字幕','line',2)+
  '<div class="row">'+button('＋ 插入','addShot()')+button('删除','removeShot()','',lock||p.shots.length===1)+'</div></div>'+
  '<section class="panel side"><h3>Z-Image Turbo</h3><p>INT8　/　8 步　/　单张</p><label class="field">生成尺寸<select onchange="p.hd=this.selectedIndex===1;mark()"><option>432 × 768</option><option '+(p.hd?'selected':'')+'>576 × 1024</option></select></label>'+f('随机种子','seed')+
- f('动作描述 · Wan 5B','motion',2)+button('图生视频 · 2.04 秒',"run('wan')",'',!s.file)+button('静帧链路自检',"run('probe')",'',!s.file)+'<p>49 帧 / 24 fps。到任务页选用片段，导出整集时按镜头时长裁剪或定格尾帧。自检只重复首帧。</p>'+ (s.clip?button('已用动态片段 · 改回静图','delete current().clip;mark();show()','',lock):'')+'<hr>'+
+ f('动作描述 · Wan 5B','motion',2)+button('图生视频 · 2.04 秒',"run('wan')",'',!s.file)+button('静帧链路自检',"run('probe')",'',!s.file)+'<p>49 帧 / 24 fps。单镜在任务页手动选用，批量生成自动采用，导出整集时按镜头时长裁剪或定格尾帧。自检只重复首帧。</p>'+ (s.clip?button('已用动态片段 · 改回静图','delete current().clip;mark();show()','',lock):'')+'<hr>'+
  button('生成此镜',"run('image')",'primary',lock)+button('换种子再生成',"current().seed=rand();mark();show();run('image')",'',lock)+button('从本地导入图片',"$('pic').click()",'',lock)+'<input hidden style="display:none" id="pic" type="file" accept="image/*" onchange="upload(this.files[0])"><hr><h3>图片版本 · '+s.files.length+'</h3><div class="versions">'+s.files.map((x,n)=>'<img class="'+(x===s.file?'on':'')+'" src="/media/'+x+'" onclick="choose('+n+')">').join('')+'</div><p>点击缩略图切换。新图保留为候选。</p></section></div>'
 }
 function addShot(){p.shots.splice(++pos,0,shot());mark();show()}
@@ -132,7 +132,7 @@ async function startBatch(mode){
  const targets=p.shots.filter(x=>!x.locked&&!x.clip&&x.file)
  if(!targets.length)return toast('请先选图，已锁定或已采用片段的镜头会跳过')
  const project=p.id
- if(!await ask('批量图生视频','将串行生成 '+targets.length+' 个片段，每段约 2 秒。跳过已锁定、无图和已采用片段的镜头。','开始生成'))return
+ if(!await ask('批量图生视频','将串行生成 '+targets.length+' 个片段，每段约 2 秒。完成后自动采用，换图或修改动作后仅保留为候选。跳过已锁定、无图和已采用片段的镜头。','开始生成'))return
  if(project!==p.id)return
  await save()
  const n=await api('jobs/'+project,{kind:mode,rev:p.rev})
@@ -193,6 +193,19 @@ function history(){
  }).join('')||'<div class="panel">暂无任务。去分镜工作台导出整集。</div>')
 }
 async function change(i,action){await api('change/'+jobs[i].id,{action});await poll()}
+// Persist reviewed job IDs so reverting to a still survives the next poll.
+function adoptClip(s,j){
+ if(!s||j.kind!=='wan'||!j.args?.batch||!j.result||j.state!=='done')return false
+ s.reviewedClips??=[]
+ if(s.reviewedClips.includes(j.id))return false
+ s.reviewedClips.push(j.id)
+ const prompt=s.motion?.trim()||s.prompt.trim()
+ if(!s.locked&&!s.clip&&s.file===j.args.file&&prompt===j.args.prompt&&Number(s.seed)===j.args.seed){
+  s.clip=j.result
+  return 'used'
+ }
+ return 'candidate'
+}
 let polling=false
 async function poll(){
  if(!p||polling)return
@@ -208,8 +221,16 @@ async function poll(){
    if(!s||s.files.includes(j.result))continue
    s.files.push(j.result);if(!s.file&&!s.locked)s.file=j.result;mark();added=true
  }
- if(added)toast('新图片已加入镜头版本')
- if((changed&&tab===3)||(tab===1&&added&&!document.activeElement.dataset.path))show()
+ let adopted=0
+ for(const j of jobs){
+   if(j.kind!=='wan')continue
+   const action=adoptClip(p.shots.find(x=>x.id===j.shot),j)
+   if(action)mark()
+   if(action==='used')adopted++
+ }
+ if(adopted){added=true;toast('已自动采用 '+adopted+' 个动态片段')}
+ else if(added)toast('新图片已加入镜头版本')
+ if(((changed||added)&&tab===3)||(tab===1&&added&&!document.activeElement.dataset.path))show()
  $('queue').textContent='队列 '+jobs.filter(x=>['queued','running'].includes(x.state)).length+'　失败 '+jobs.filter(x=>x.state==='failed').length
  }finally{polling=false}
 }
