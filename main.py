@@ -7,7 +7,7 @@ from uuid import uuid4
 from PIL import Image,ImageOps
 from io import BytesIO
 import engines as ai
-import wan
+import wan,comic
 import sqlite3,json,os,threading,time,subprocess,sys,re
 
 ROOT=Path(__file__).resolve().parent
@@ -50,12 +50,14 @@ def execute(j):
         def record_clip(ext):
             with db() as c: c.execute('update jobs set external=? where id=?',(ext,key))
         return wan.execute(args,key,j['external'],record_clip,MEDIA,j['kind']=='probe')
+    if j['kind']=='comic': return comic.storyboard(args)
     if j['kind']=='script':
         return ai.write_script(args)
     if j['kind']=='image':
         def record(ext):
             with db() as c: c.execute('update jobs set external=? where id=?',(ext,key))
         return image(ai.draw(args,key,j['external'],record),key)
+    pan=isinstance(args,dict) and args.get("pan")
     voice=isinstance(args,dict) and args.get("voice")
     if isinstance(args,dict):
         args=args['shots']
@@ -67,7 +69,7 @@ def execute(j):
                 except HTTPException as exc:
                     raise RuntimeError(f'镜头 {i} 片段未完成，请检查任务后重新生成整集') from exc
     out=key+'.mp4'
-    p=subprocess.run([VIDEO,str(ROOT/'render.py'),str(MEDIA),out]+(["--voice"] if voice else []),input=dump(args).encode(),
+    p=subprocess.run([VIDEO,str(ROOT/'render.py'),str(MEDIA),out]+(["--voice"] if voice else [])+(['--pan'] if pan else []),input=dump(args).encode(),
                      capture_output=True,timeout=1800,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
     if p.returncode: raise RuntimeError(p.stderr.decode(errors='replace')[-550:])
     return out
@@ -78,7 +80,19 @@ def step():
         if not j: return False
         c.execute("update jobs set state='running' where id=?",(j['id'],))
     try:
-        result=dump(execute(j))
+        output=execute(j)
+        if j['kind']=='comic':
+            with db() as c:
+                args=json.loads(j['args'])
+                child=uid()
+                project=dict(output,name=args['name'],text=args['text'],model=args['model'],
+                             voice=True,comicMode=args['mode'],id=child)
+                c.execute('insert into projects values(?,1,?,?)',(child,dump(project),time.time()))
+                queue_batch(c,project,args['mode'])
+                c.execute("update jobs set state='done',result=?,error='' where id=?",
+                          (dump(dict(project=child,name=project['name'])),j['id']))
+            return True
+        result=dump(output)
         state,error='done',''
     except Exception as e:
         state,error,result='failed',str(e)[:600],''
@@ -182,7 +196,7 @@ def queue_batch(c,p,mode):
         count+=1
         return job
 
-    episode=mode=='episode'
+    episode=mode!='batch'
     targets=[]
     # Job IDs also determine the media filenames. Queue images first to
     # avoid swapping the image and video models for every shot.
@@ -200,11 +214,12 @@ def queue_batch(c,p,mode):
             image_id=enqueue_job('image',s['id'],dict(prompt=compose(p,s),seed=int(s['seed']),
                 size=[576,1024] if p.get('hd') else [432,768]))
             s['file']=image_id+'.png'
-        if not skip: targets.append(s)
+        if not skip and (mode not in ('quick','highlight') or (mode=='highlight' and i==1)):
+            targets.append(s)
     for s in targets:
         s['clip']=enqueue_job('wan',s['id'],wan_args(s))+'.mp4'
     if episode and p['shots']:
-        enqueue_job('video','',dict(shots=p['shots'],voice=bool(p.get('voice'))))
+        enqueue_job('video','',dict(shots=p['shots'],voice=bool(p.get('voice')),pan=mode in ('quick','highlight')))
     if not count: raise HTTPException(400,'没有已选图且待生成的未锁定镜头')
     return count
 
@@ -220,9 +235,21 @@ def enqueue(key:str,b:dict):
         p=fetch(c,key)
         if p['rev']!=b['rev']: raise HTTPException(409,'请刷新项目')
         kind=b['kind']
-        if kind in ('batch','episode'): return queue_batch(c,p,kind)
+        if kind in ('batch','episode'):
+            mode=p.get('comicMode') if kind=='episode' else None
+            return queue_batch(c,p,mode if mode in ('quick','highlight','full') else kind)
         tasks=[]
-        if kind=='script':
+        if kind=='comic':
+            text=p.get('text','').strip()
+            if not text or not p.get('model'): raise HTTPException(400,'请填写故事并选择本机编剧模型')
+            if len(text)>1500: raise HTTPException(400,'四镜漫剧请控制在 1500 字以内')
+            if b.get('style') not in comic.STYLES or b.get('mode') not in ('quick','highlight','full'):
+                raise HTTPException(400,'请检查漫剧风格和生成模式')
+            if c.execute("select 1 from jobs where state in ('queued','running')").fetchone():
+                raise HTTPException(409,'请等待现有队列结束后再生成漫剧')
+            tasks=[('',dict(model=p['model'],text=text,mode=b['mode'],style=b['style'],
+                            name=p['name'][:60]+time.strftime(' · 漫剧 %m%d-%H%M')))]
+        elif kind=='script':
             if not p['model'] or not p['text'].strip(): raise HTTPException(400,'请填写故事并选择在线的本地模型')
             tasks=[('',{k:p[k] for k in ['model','text','style']})]
         elif kind=='image':
@@ -244,7 +271,7 @@ def enqueue(key:str,b:dict):
                 if not re.fullmatch('[0-9a-f]{32}\\.png',s.get('file','')) or not (MEDIA/s['file']).is_file():
                     raise HTTPException(400,'请先为每个镜头选图或导入图片')
                 validate_shot(c,key,s)
-            if p['shots']: tasks=[('',dict(shots=p['shots'],voice=True) if p.get('voice') else p['shots'])]
+            if p['shots']: tasks=[('',dict(shots=p['shots'],voice=True,pan=p.get('comicMode') in ('quick','highlight')) if p.get('voice') else p['shots'])]
         else: raise HTTPException(400,'任务类型错误')
         if not tasks: raise HTTPException(400,'没有可处理的镜头，请检查锁定状态')
         count=0

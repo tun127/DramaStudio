@@ -3,7 +3,7 @@ import sys,json,av
 from PIL import Image,ImageOps,ImageDraw,ImageFont
 from pathlib import Path
 
-def timeline(folder,shot):
+def timeline(folder,shot,pan=False,index=0):
     remaining=shot['duration']*24
     last=None
     if shot.get('clip'):
@@ -17,10 +17,21 @@ def timeline(folder,shot):
     else:
         with Image.open(folder/shot['file']) as raw:
             last=ImageOps.fit(raw.convert('RGB'),(720,1280))
+    if pan and not shot.get('clip'):
+        import math
+        for n in range(remaining):
+            t=(1-math.cos(math.pi*n/max(1,remaining-1)))/2
+            if index%2: t=1-t
+            zoom=1+.09*t
+            dx,dy=720*(1-1/zoom),1280*(1-1/zoom)
+            x=dx*(.35 if index%2 else .65)
+            y=dy*.45
+            yield last.resize(last.size,Image.Resampling.BICUBIC,box=(x,y,x+720-dx,y+1280-dy))
+        return
     for _ in range(remaining):
         yield last.copy()
 
-def render(folder,name,shots,voice=False):
+def render(folder,name,shots,voice=False,pan=False):
     if voice:
         from narration import narrate, RATE
         import numpy as np
@@ -37,7 +48,7 @@ def render(folder,name,shots,voice=False):
         if voice:
             audio=container.add_stream('aac',rate=RATE)
             audio.layout='mono'
-        for shot in shots:
+        for index,shot in enumerate(shots):
             if voice:
                 samples=next(speech)
                 # Align each line to its shot, leaving time to breathe.
@@ -56,7 +67,7 @@ def render(folder,name,shots,voice=False):
             if len(lines)>8: raise ValueError('Split long subtitles into shorter shots')
             for n,line in enumerate(reversed(lines)):
                 draw.text((360,1130-n*46),line,anchor='mm',font=font,fill='white',stroke_width=3,stroke_fill='black')
-            for i,im in enumerate(timeline(folder,shot)):
+            for i,im in enumerate(timeline(folder,shot,pan,index)):
                 if voice:
                     size=RATE//24
                     chunk=sound[i*size:(i+1)*size]
@@ -74,5 +85,5 @@ def render(folder,name,shots,voice=False):
         for packet in stream.encode(): container.mux(packet)
     temp.replace(folder/name)
 if __name__=='__main__':
-    render(Path(sys.argv[1]),sys.argv[2],json.loads(sys.stdin.buffer.read()),'--voice' in sys.argv)
+    render(Path(sys.argv[1]),sys.argv[2],json.loads(sys.stdin.buffer.read()),'--voice' in sys.argv,'--pan' in sys.argv)
 
