@@ -139,7 +139,7 @@ function comicControls(){
 }
 function describeMode(){
  const count=Number($('panelCount').value)
- $('modeHint').textContent={quick:count+' 张漫画图缓慢推拉，无需视频模型。',highlight:'首镜用 Wan 生成约 2 秒动态画面，余下 '+(count-1)+' 镜使用推拉运镜。',full:'生成 '+count+' 段 Wan 视频，每镜约 2 秒动态，余下时间定格。耗时较长。'}[$('comicMode').value]+'自动创建独立项目。'
+ $('modeHint').textContent={quick:count+' 张漫画图缓慢推拉，无需视频模型。',highlight:'首镜用 Wan 生成约 2 秒动态画面，自动适配至多约 4 秒，余下 '+(count-1)+' 镜使用推拉运镜。',full:'生成 '+count+' 段 Wan 视频，每镜约 2 秒原片，按时长最多慢放至约 4 秒，余下定格。耗时较长。'}[$('comicMode').value]+'自动创建独立项目。'
  updateLength()
 }
 function updateLength(){
@@ -160,7 +160,7 @@ async function launchComic(review=false){
  try{
   await save()
   if(p.id!==source)return
-  const count=await api('jobs/'+source,{rev:p.rev,kind:'comic',review,mode,style,count:panelCount,music})
+  const count=await api('jobs/'+source,{rev:p.rev,kind:'comic',review,fitMotion:true,mode,style,count:panelCount,music})
   if(!count)return toast('编剧任务已在队列中')
   following=source
   if(p.id===source){filterJobs('all');await poll()}
@@ -237,6 +237,7 @@ function board(){
  '<details class="soundtrack"><summary>背景配乐 · '+({tide:'远航',dusk:'暮色',drift:'暗流'}[p.music]||'关闭')+'</summary><div class="row">'+
  '<label class="field">乐曲<select onchange="p.music=this.value;mark();this.closest(&quot;details&quot;).querySelector(&quot;summary&quot;).textContent=this.selectedOptions[0].textContent">'+musicChoices(p.music||'off')+'</select></label>'+
  '<label class="field">配乐音量 <output>'+(p.musicLevel??28)+'</output>%<input type="range" min="0" max="100" value="'+(p.musicLevel??28)+'" oninput="p.musicLevel=Number(this.value);this.previousElementSibling.textContent=this.value;mark()"></label></div><p>旁白出现时自动压低配乐。调整后点击「导出整集」即可重新混音。</p></details>'+
+ '<label class="voice"><input type="checkbox" '+(p.fitMotion?'checked':'')+' onchange="p.fitMotion=this.checked;mark()">动态镜头自动慢放 · 最低半速，超过约 4 秒定格</label>'+
  '<div class="reel"><div class="strip">'+strip+button('＋ 新镜头','addShot()')+'</div>'+
  '<div class="jump"><label>镜头<select aria-label="跳转镜头" onchange="selectShot(Number(this.value))">'+p.shots.map((x,i)=>'<option value="'+i+'" '+(i===pos?'selected':'')+'>'+num(i)+' / '+count+'</option>').join('')+'</select></label>'+
  button('‹','selectShot(pos-1)','mini',!pos)+button('›','selectShot(pos+1)','mini',pos===count-1)+'</div></div>'+
@@ -255,7 +256,7 @@ function board(){
  (s.clip?button('改回静图','delete current().clip;mark();show()','wide',lock):'')+
  '<p>'+(s.file?'单镜在任务页选用，批量生成自动采用。':'先生成或导入图片，再生成视频。')+'</p>'+
  '<details><summary>高级设置</summary><label class="field">生成尺寸<select onchange="p.hd=this.selectedIndex===1;mark()"><option>432 × 768</option><option '+(p.hd?'selected':'')+'>576 × 1024</option></select></label>'+f('随机种子','seed')+
- button('静帧链路自检',"run('probe')",'',!s.file)+'<p>自检只重复首帧。视频为 49 帧、24 fps，导出时按镜头时长裁剪或定格尾帧。</p></details></section></div>'
+ button('静帧链路自检',"run('probe')",'',!s.file)+'<p>自检只重复首帧。视频为 49 帧、24 fps，导出时可按时长裁剪、慢放或定格。</p></details></section></div>'
 }
 function addShot(){tool='edit';p.shots.splice(++pos,0,shot());mark();show()}
 function move(d){const s=p.shots.splice(pos,1)[0];pos+=d;p.shots.splice(pos,0,s);mark();show()}
@@ -275,7 +276,7 @@ async function startBatch(mode){
  const project=p.id
  const revision=JSON.stringify(p.shots)
  const hint=episode
-  ? '按当前分镜补 '+missing+' 张图、生成 '+videos+' 段视频，自动导出 '+totalSeconds()+' 秒整集。'+(p.voice?'配音长于镜头时自动延长。':p.music&&p.music!=='off'?'仅配乐。':'无声。')+'锁定镜头保持原样，已有片段直接复用。'+(videos?'每段动态约 2 秒，余下时间定格。':'')
+  ? '按当前分镜补 '+missing+' 张图、生成 '+videos+' 段视频，自动导出 '+totalSeconds()+' 秒整集。'+(p.voice?'配音长于镜头时自动延长。':p.music&&p.music!=='off'?'仅配乐。':'无声。')+'锁定镜头保持原样，已有片段直接复用。'+(videos?(p.fitMotion?'每段约 2 秒，最多慢放至约 4 秒，余下定格。':'每段动态约 2 秒，余下时间定格。'):'')
   : '将串行生成 '+targets.length+' 个片段，每段约 2 秒。完成后自动采用，跳过已锁定、无图和已采用片段的镜头。'
  if(!await ask(episode?'一键生成整集':'批量图生视频',hint+' 多镜头可能耗时较长，可在任务页停止排队。','开始生成'))return
  if(project!==p.id||JSON.stringify(p.shots)!==revision)return toast('分镜已更新，请重新确认')

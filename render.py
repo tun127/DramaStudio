@@ -4,16 +4,22 @@ from PIL import Image,ImageOps,ImageFont
 from pathlib import Path
 from subtitles import caption,segment,schedule,write_srt
 
-def timeline(folder,shot,pan=False,index=0):
+def timeline(folder,shot,pan=False,index=0,fit_motion=False):
     remaining=shot['duration']*24
     last=None
     if shot.get('clip'):
         with av.open(str(folder/shot['clip'])) as source:
-            for frame in source.decode(video=0):
+            # Wan MP4 is CFR 24 fps. Spread its frames evenly, never below half speed.
+            frames=source.streams.video[0].frames or 0
+            stretch=fit_motion and 0<frames<remaining
+            target=min(remaining,frames*2)
+            for k,frame in enumerate(source.decode(video=0)):
                 last=ImageOps.fit(frame.to_image(),(720,1280))
-                yield last.copy()
-                remaining-=1
-                if not remaining: return
+                copies=((k+1)*target//frames-k*target//frames) if stretch else 1
+                for _ in range(copies):
+                    yield last.copy()
+                    remaining-=1
+                    if not remaining: return
         if last is None: raise ValueError('Empty Wan clip')
     else:
         with Image.open(folder/shot['file']) as raw:
@@ -32,7 +38,7 @@ def timeline(folder,shot,pan=False,index=0):
     for _ in range(remaining):
         yield last.copy()
 
-def render(folder,name,shots,voice=False,pan=False,music='off',level=28):
+def render(folder,name,shots,voice=False,pan=False,music='off',level=28,fit_motion=False):
     font=ImageFont.truetype('C:/Windows/Fonts/msyh.ttc',36)
     lines=[segment(s.get('line',''),font) for s in shots]
     plan=[]
@@ -77,7 +83,7 @@ def render(folder,name,shots,voice=False,pan=False,music='off',level=28):
             cues=iter(cues)
             active=next(cues,None)
             overlay=None
-            for i,im in enumerate(timeline(folder,shot,pan,index)):
+            for i,im in enumerate(timeline(folder,shot,pan,index,fit_motion)):
                 if with_audio:
                     size=RATE//24
                     chunk=sound[i*size:(i+1)*size]
@@ -103,5 +109,5 @@ def render(folder,name,shots,voice=False,pan=False,music='off',level=28):
 if __name__=='__main__':
     music=sys.argv[sys.argv.index('--music')+1] if '--music' in sys.argv else 'off'
     level=int(sys.argv[sys.argv.index('--level')+1]) if '--level' in sys.argv else 28
-    render(Path(sys.argv[1]),sys.argv[2],json.loads(sys.stdin.buffer.read()),'--voice' in sys.argv,'--pan' in sys.argv,music,level)
+    render(Path(sys.argv[1]),sys.argv[2],json.loads(sys.stdin.buffer.read()),'--voice' in sys.argv,'--pan' in sys.argv,music,level,'--fit-motion' in sys.argv)
 
