@@ -1,5 +1,18 @@
 # DramaStudio 本机版 0.2
 
+## 本机安装与测试
+
+Windows 电脑建议使用 Python 3.11。工作台和视频渲染可共用虚拟环境。在仓库目录用 PowerShell 执行以下命令。
+
+    py -3.11 -m venv .venv
+    .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+    $env:VIDEO_PY = (Resolve-Path .\.venv\Scripts\python.exe).Path
+    .\start.bat
+
+在已有环境上，VIDEO_PY 优先于本机 ComfyUI 的默认视频解释器。两者均未配置时使用工作台 Python。模型服务和权重需另外准备，系统需安装微软雅黑和简体中文桌面语音。
+
+运行 `python verify.py` 会逐个启动独立测试进程，使用临时数据，不请求实际编剧和绘图。完整测试还需要 Node.js 执行前端逻辑测试。可用 `--core` 仅检查 Python 业务逻辑。需要真实绘图时请在模型队列空闲后单独运行后文的 GPU 测试。
+
 ## 一键生成漫剧
 
 打开「剧本创作」，输入中文故事，选择 4 镜（最多 1500 字）、8 镜（最多 3000 字）或 12 镜（最多 4500 字），选择已在 Ollama 安装的编剧模型。建议从 qwen2.5:latest 和快速运镜开始。选择彩色条漫、国风水墨或日系动画，点击「一键生成漫剧」。系统创建独立项目，原分镜保留。中文旁白由本机 Windows 简体中文桌面语音合成。成片使用 720 × 1280、24 fps、H.264 视频、AAC 单声道和烧录字幕。
@@ -58,7 +71,7 @@
 - 出图优先复用 8188，未运行时尝试启动 D:\Comfy-Desktop\ComfyUI-Installs\ComfyUI\ComfyUI 下的 .venv。使用共享模型目录，工作数据写入 runtime/comfy。独立运行 comfy.bat 前确保 8188 空闲。可用 COMFY_PORT 指向另一台本机服务的端口，非 8188 时自行启动该服务。
 - 需要 z_image_turbo_int8_convrot.safetensors、qwen_3_4b_fp8_mixed.safetensors、ae.safetensors。低显存先用 432 × 768。队列按顺序执行，无法限制其他程序占用 GPU。写剧本前仅对启动器启动的空闲 ComfyUI 请求释放模型，Ollama 使用 keep_alive=0。没有自动降分辨率重试。
 - Ollama 使用 11434。启动器查找 PATH 和当前用户默认安装目录，启动时若存在 D:\Ollama\manifests 则使用该盘权重。仅有模型目录还需要 Ollama 可执行程序。可单独启动 Ollama 再重新检测。未验证此机真实的模型调用。
-- 视频由 D:\Comfy-Desktop\ComfyUI-Installs\ComfyUI\standalone-env\python.exe 独立执行，使用 PyAV 调用 FFmpeg 的 libx264 和 Windows 微软雅黑。路径可通过 VIDEO_PY 自定义，需有 av 和 Pillow。
+- 视频由 D:\Comfy-Desktop\ComfyUI-Installs\ComfyUI\standalone-env\python.exe 独立执行，使用 PyAV 调用 FFmpeg 的 libx264 和 Windows 微软雅黑。路径可通过 VIDEO_PY 自定义，需有 av、Pillow 和 NumPy。
 - 基本测试在本目录运行 D:\CondaEnvs\edu_agent\python.exe test_studio.py。附加 --gpu 会发起一次真实出图。测试使用临时数据库和模拟文本响应。
 - data/studio.sqlite 存项目和任务，data/media 存引用素材。关闭程序后复制完整 data 目录备份。导出 JSON 仅保存当前分镜配置和媒体文件名，不含文件本体。分享源码前移除自己的 data 与 runtime。位置可通过 DRAMA_DATA 自定义。
 

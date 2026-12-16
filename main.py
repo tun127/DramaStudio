@@ -14,7 +14,8 @@ ROOT=Path(__file__).resolve().parent
 DATA=Path(os.getenv('DRAMA_DATA',ROOT/'data')).resolve()
 MEDIA=DATA/'media'
 MEDIA.mkdir(parents=True,exist_ok=True)
-VIDEO=os.getenv('VIDEO_PY',r'D:\Comfy-Desktop\ComfyUI-Installs\ComfyUI\standalone-env\python.exe')
+DEFAULT_VIDEO=Path(r'D:\Comfy-Desktop\ComfyUI-Installs\ComfyUI\standalone-env\python.exe')
+VIDEO=os.getenv('VIDEO_PY') or (str(DEFAULT_VIDEO) if DEFAULT_VIDEO.is_file() else sys.executable)
 def uid(): return uuid4().hex
 def dump(x): return json.dumps(x,ensure_ascii=False)
 
