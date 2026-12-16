@@ -432,6 +432,10 @@ function jobCard(j,i){
  if(j.kind==='comic'&&r)html+=button(r.review?'审核分镜':'打开漫剧项目',"openProject('"+r.project+"',"+(r.review?1:3)+")",'primary')
  if(r&&j.kind==='script')html+=button('采用此稿与资产','useScript('+i+')')
  const movie=r&&['video','wan','probe'].includes(j.kind)
+ if(j.report&&r){
+  const q=j.report
+  html+='<small>'+q.seconds+' 秒 · '+q.width+' × '+q.height+' · '+q.frames+' 帧 · '+(q.audio?'AAC':'无声')+' · '+q.cues+' 条字幕 · '+(q.size/1048576).toFixed(1)+' MiB</small>'
+ }
  if(j.subtitles)html+='<a download="DramaStudio-'+j.id.slice(0,8)+'.srt" href="/media/'+j.id+'.srt">字幕 SRT</a>'
  if(movie)html+='<a download="DramaStudio-'+j.kind+'-'+j.id.slice(0,8)+'.mp4" href="/media/'+r+'">下载 MP4</a>'
  html+='</div>'

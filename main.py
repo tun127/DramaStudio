@@ -32,6 +32,7 @@ def db():
 with db() as c:
     c.executescript(versions.SCHEMA)
     c.executescript("""
+    CREATE TABLE IF NOT EXISTS export_reports(job TEXT PRIMARY KEY,report TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS job_times(job TEXT PRIMARY KEY,started INTEGER,finished INTEGER);
     CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY,rev INTEGER,body TEXT,updated REAL);
     CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,project TEXT,shot TEXT,kind TEXT,
@@ -95,6 +96,9 @@ def execute(j):
     p=subprocess.run([VIDEO,str(ROOT/'render.py'),str(MEDIA),out,'--music',mix['music'],'--level',str(mix['musicLevel'])]+(['--fit-motion'] if mix['fitMotion'] else [])+(["--voice"] if voice else [])+(['--pan'] if pan else []),input=dump(args).encode(),
                      capture_output=True,timeout=1800,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
     if p.returncode: raise RuntimeError(p.stderr.decode(errors='replace')[-550:])
+    report=json.loads(p.stdout)
+    with db() as c:
+        c.execute('insert or replace into export_reports values(?,?)',(key,dump(report)))
     return out
 
 # Serialize backup creation with task pickup without holding SQLite during file I/O.
@@ -425,10 +429,11 @@ def job_details(j):
 @app.get('/api/jobs/{key}')
 def jobs(key:str):
     with db() as c:
-        return [{**dict(j),'args':job_details(j),
+        return [{**dict(j),'args':job_details(j),'report':json.loads(j['report']) if j['report'] else None,
                 'subtitles':j['kind']=='video' and j['state']=='done' and (MEDIA/(j['id']+'.srt')).is_file(),
                 'result':json.loads(j['result']) if j['result'] else None} for j in c.execute("""
-                    select jobs.*,t.started,t.finished from jobs left join job_times t on t.job=jobs.id
+                    select jobs.*,t.started,t.finished,r.report from jobs left join job_times t on t.job=jobs.id
+                    left join export_reports r on r.job=jobs.id
                     where jobs.project=? order by jobs.rowid desc""",(key,))]
 
 @app.post('/api/change/{key}')

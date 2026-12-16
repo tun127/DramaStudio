@@ -38,6 +38,22 @@ def timeline(folder,shot,pan=False,index=0,fit_motion=False):
     for _ in range(remaining):
         yield last.copy()
 
+def inspect_export(file,expected,with_audio,cues):
+    with av.open(str(file)) as container:
+        v=container.streams.video[0]
+        if (v.width,v.height,v.average_rate,v.frames,v.codec.name)!=(720,1280,24,expected,'h264'):
+            raise ValueError('Exported video format or frame count mismatch')
+        if bool(container.streams.audio)!=with_audio:
+            raise ValueError('Unexpected audio stream count')
+        if with_audio:
+            a=container.streams.audio[0]
+            if a.codec.name!='aac' or abs(float(a.duration*a.time_base)-expected/24)>.1:
+                raise ValueError('Exported audio duration mismatch')
+        if any(not 0<=start<end<=expected for start,end,_ in cues):
+            raise ValueError('Subtitle outside timeline')
+        return dict(width=v.width,height=v.height,frames=v.frames,fps=24,
+                    seconds=expected/24,audio=with_audio,cues=len(cues),size=file.stat().st_size)
+
 def render(folder,name,shots,voice=False,pan=False,music='off',level=28,fit_motion=False):
     font=ImageFont.truetype('C:/Windows/Fonts/msyh.ttc',36)
     lines=[segment(s.get('line',''),font) for s in shots]
@@ -104,10 +120,13 @@ def render(folder,name,shots,voice=False,pan=False,music='off',level=28,fit_moti
         if with_audio:
             for packet in audio.encode(): container.mux(packet)
         for packet in stream.encode(): container.mux(packet)
+    report=inspect_export(temp,start_frame,with_audio,plan)
     write_srt((folder/name).with_suffix('.srt'),plan)
     temp.replace(folder/name)
+    return report
 if __name__=='__main__':
     music=sys.argv[sys.argv.index('--music')+1] if '--music' in sys.argv else 'off'
     level=int(sys.argv[sys.argv.index('--level')+1]) if '--level' in sys.argv else 28
-    render(Path(sys.argv[1]),sys.argv[2],json.loads(sys.stdin.buffer.read()),'--voice' in sys.argv,'--pan' in sys.argv,music,level,'--fit-motion' in sys.argv)
+    report=render(Path(sys.argv[1]),sys.argv[2],json.loads(sys.stdin.buffer.read()),'--voice' in sys.argv,'--pan' in sys.argv,music,level,'--fit-motion' in sys.argv)
 
+    print(json.dumps(report))
