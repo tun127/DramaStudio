@@ -61,7 +61,7 @@ async function openProject(key,t=1){
  p=await api('projects/'+(key||list[0].id));pos=0;jobs=[]
  $('projects').innerHTML=list.map(x=>'<option value="'+x.id+'">'+esc(x.name)+'</option>').join('')
  $('projects').value=p.id;$('sync').textContent='已保存 · v'+p.rev
- show(t);await poll()
+ $('queue').disabled=false;show(t);await poll()
 }
 function button(label,action,cls='',disabled=false){return '<button class="'+cls+'" onclick="'+action+'" '+(disabled?'disabled':'')+'>'+label+'</button>'}
 function field(label,path,value,rows=0,disabled=false){
@@ -81,15 +81,31 @@ $('main').oninput=e=>{
  if(key==='line'&&$('cap'))$('cap').textContent=obj[key]
 }
 const labels=['剧本创作','分镜工作台','角色与场景','任务与成片']
+const paths=[
+ 'M5 4h9l5 5v11H5z M14 4v5h5 M9 12h6 M9 16h4',
+ 'M3 5h18v14H3z M8 5v14 M16 5v14 M3 10h5 M3 14h5 M16 10h5 M16 14h5',
+ 'M4 20v-2a5 5 0 0 1 10 0v2 M9 4a3.5 3.5 0 1 0 .01 7A3.5 3.5 0 0 0 9 4 M16 5a3 3 0 0 1 0 6 M16 14q5 0 5 6',
+ 'M3 5h18v14H3z M10 9l5 3-5 3z'
+]
+function icon(d){
+ return '<svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="'+d+'"/></svg>'
+}
 function show(t=tab){
- tab=t;$('tabs').innerHTML=labels.map((n,i)=>button('0'+(i+1)+'　'+n,'show('+i+')',i===tab?'active':'')).join('')
+ const switched=t!==tab
+ tab=t
+ $('tabs').innerHTML=labels.map((n,i)=>'<button aria-current="'+(i===tab?'page':'false')+'" onclick="show('+i+')">'+icon(paths[i])+n+'</button>').join('')
+ $('main').dataset.tab=tab
  $('main').innerHTML=[story,board,assets,history][tab]()
- if(tab===1)document.querySelector('.thumb.on')?.scrollIntoView({block:'nearest',inline:'nearest'})
+ if(switched)window.scrollTo(0,0)
+ if(tab===1){
+  const strip=document.querySelector('.strip'),thumb=strip.querySelector('.on')
+  if(thumb)strip.scrollLeft=thumb.offsetLeft-(strip.clientWidth-thumb.clientWidth)/2
+ }
 }
 function story(){
- return '<h1>剧本创作</h1><div class="cols"><section class="panel">'+field('项目名称','name',p.name)+field('画面风格 · 所有镜头共用','style',p.style)+field('故事、小说片段或创意 · 建议单次 1500 字以内','text',p.text,8)+
+ return '<h1>剧本创作</h1><div class="cols"><section class="panel"><h2>故事与风格</h2>'+field('项目名称','name',p.name)+field('画面风格 · 所有镜头共用','style',p.style)+field('故事或创意 · 建议 1500 字以内','text',p.text,5)+
  '<label class="field">本机 Ollama<select onchange="p.model=this.value;mark()"><option value="">选择模型</option>'+health.models.map(m=>'<option '+(p.model===m?'selected':'')+'>'+esc(m)+'</option>').join('')+'</select></label>'+
- button('AI 改编并拆镜',"run('script')",'primary',!health.models.length)+'<p>新稿保存在任务页，确认采用后更新分镜。未连接时可直接手写剧本。</p></section><section class="panel">'+field('分场剧本 · 手动拆镜时每行生成一镜','script',p.script,17)+button('按行拆镜','splitLines()')+' '+button('查看分镜','show(1)')+'</section></div>'
+ button('AI 改编并拆镜',"run('script')",'primary',!health.models.length)+'<p>新稿保存在任务页，确认采用后更新分镜。未连接时可直接手写剧本。</p></section><section class="panel">'+'<h2>分场剧本</h2>'+field('每行一个镜头，单行按句号拆分','script',p.script,15)+button('按行拆镜','splitLines()')+' '+button('查看分镜','show(1)')+'</section></div>'
 }
 async function replaceShots(shots){
  if(!shots.length||!await ask('替换分镜','现有分镜及选图将被替换。需要保留时请先导出 JSON。','确认替换'))return false
@@ -242,9 +258,11 @@ async function poll(){
 }
 async function detect(){
  health=await api('status')
- $('health').textContent='ComfyUI '+(health.comfy?'在线':'离线')+'　·　Ollama '+(health.models.length?'在线':'未连接')+'　·　可用显存 '+(health.free?(health.free/1024).toFixed(1)+' GB':'未知')
- if(tab===0&&p)show()
+ const status=(name,on)=>'<div class="service">'+name+'<span class="'+(on?'online':'offline')+'">'+(on?'在线':'离线')+'</span></div>'
+ $('health').innerHTML=status('ComfyUI',health.comfy)+status('Ollama',health.models.length)+'<div>可用显存　'+(health.free?(health.free/1024).toFixed(1)+' GB':'未知')+'</div>'
+ if(tab===0&&p&&!document.activeElement.dataset.path)show()
 }
+$('queue').disabled=true
 $('new').onclick=()=>create()
 $('save').onclick=async()=>{await save();toast('已保存到本机')}
 $('projects').onchange=e=>openProject(e.target.value)
