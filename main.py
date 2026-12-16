@@ -113,9 +113,10 @@ def step():
                 project=dict(output,name=args['name'],text=args['text'],model=args['model'],
                              voice=True,comicMode=args['mode'],id=child,**mix_settings(args))
                 c.execute('insert into projects values(?,1,?,?)',(child,dump(project),time.time()))
-                queue_batch(c,project,args['mode'])
+                review=args.get('review',False)
+                if not review: queue_batch(c,project,args['mode'])
                 c.execute("update jobs set state='done',result=?,error='' where id=?",
-                          (dump(dict(project=child,name=project['name'])),j['id']))
+                          (dump(dict(project=child,name=project['name'],review=review)),j['id']))
             return True
         result=dump(output)
         state,error='done',''
@@ -338,7 +339,7 @@ def enqueue(key:str,b:dict):
                 raise HTTPException(400,'请检查漫剧风格和生成模式')
             if c.execute("select 1 from jobs where state in ('queued','running')").fetchone():
                 raise HTTPException(409,'请等待现有队列结束后再生成漫剧')
-            tasks=[('',dict(model=p['model'],text=text,count=count,**mix_settings(b),mode=b['mode'],style=b['style'],
+            tasks=[('',dict(model=p['model'],text=text,count=count,review=b.get('review') is True,**mix_settings(b),mode=b['mode'],style=b['style'],
                             name=p['name'][:60]+time.strftime(' · 漫剧 %m%d-%H%M')))]
         elif kind=='script':
             if not p['model'] or not p['text'].strip(): raise HTTPException(400,'请填写故事并选择在线的本地模型')
@@ -375,6 +376,7 @@ def enqueue(key:str,b:dict):
         return count
 
 def job_details(j):
+    if j['kind']=='comic': return dict(review=json.loads(j['args']).get('review',False))
     if j['kind'] in ('image','wan'): return json.loads(j['args'])
     if j['kind']=='video' and j['args'].startswith('{'):
         args=json.loads(j['args'])

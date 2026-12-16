@@ -15,14 +15,18 @@ VIEWS=['远景，环境交代','中景，主体清晰','特写，聚焦细节','
 STYLES={'ink':'国风水墨，宣纸肌理，手绘漫画','anime':'日系动画电影，赛璐璐上色，精细背景','color':'彩色条漫，清晰线稿，层次分明，电影光影'}
 
 def storyboard(p):
-    queue=ai.call(ai.COMFY+'/queue')
-    if queue['queue_running'] or queue['queue_pending']:
+    try:
+        queue=ai.call(ai.COMFY+'/queue')
+    except ai.httpx.ConnectError:
+        if not p.get('review'): raise
+        queue=None
+    if queue and (queue['queue_running'] or queue['queue_pending']):
         raise RuntimeError('ComfyUI 忙，请稍后重试')
-    if p['mode'] in ('full','highlight'):
+    if not p.get('review') and p['mode'] in ('full','highlight'):
         import wan
         if wan.missing(): raise RuntimeError('缺少 Wan 权重，可选择快速运镜版')
     import os
-    if os.getenv('DRAMA_OWN_COMFY')=='1':
+    if queue and os.getenv('DRAMA_OWN_COMFY')=='1':
         ai.call(ai.COMFY+'/free',{'unload_models':True,'free_memory':True})
     count=p.get('count',4)
     sections=split_story(p['text'], count//4)

@@ -135,7 +135,7 @@ function comicControls(){
  '<label>背景配乐<select id="scoreChoice">'+musicChoices('tide')+'</select></label></div>'+
  '<p id="modeHint">4 张漫画图缓慢推拉，无需视频模型。自动创建独立项目。</p>'+
  button(icon(paths[3])+'一键生成漫剧','launchComic()','primary',launching)+
- '<small>自动拆镜、出图、配音、字幕与合成</small></section>'
+ button('先看分镜','launchComic(true)','',launching)+'<small>先看分镜只生成可编辑草稿，确认后再制作。</small></section>'
 }
 function describeMode(){
  const count=Number($('panelCount').value)
@@ -147,12 +147,12 @@ function updateLength(){
  $('storyLength').textContent=size+' / '+max+' 字'+(size>max?' · 请增加镜头或精简故事':'')
  $('storyLength').classList.toggle('error',size>max)
 }
-async function launchComic(){
+async function launchComic(review=false){
  if(launching)return
  if(!p.text.trim()){document.querySelector('[data-path=text]').focus();return toast('请先填写故事或创意')}
  if(!p.model&&$('writer').value){p.model=$('writer').value;mark()}
  if(!health.models.includes(p.model))return toast('请先选择在线的本机编剧模型')
- if(!health.comfy||!health.video)return toast('请启动 ComfyUI 并检查视频编码环境，然后重新检测')
+ if(!review&&(!health.comfy||!health.video))return toast('请启动 ComfyUI 并检查视频编码环境，然后重新检测')
  const panelCount=Number($('panelCount').value),music=$('scoreChoice').value
  if(Array.from(p.text.trim()).length>panelCount*375)return toast('请增加镜头数或精简故事')
  const source=p.id,mode=$('comicMode').value,style=$('comicStyle').value
@@ -160,7 +160,7 @@ async function launchComic(){
  try{
   await save()
   if(p.id!==source)return
-  const count=await api('jobs/'+source,{rev:p.rev,kind:'comic',mode,style,count:panelCount,music})
+  const count=await api('jobs/'+source,{rev:p.rev,kind:'comic',review,mode,style,count:panelCount,music})
   if(!count)return toast('编剧任务已在队列中')
   following=source
   if(p.id===source){filterJobs('all');await poll()}
@@ -406,13 +406,13 @@ function jobCard(j,i){
   const s=p.shots[no],used=s.clip===r
   html+=button(used?'已采用':s.locked?'请解锁镜头':s.file!==j.args.file?'请选回原图':'用于镜头 '+num(no),'useClip('+i+')','primary',used||s.locked||s.file!==j.args.file)
  }
- if(j.kind==='comic'&&r)html+=button('打开漫剧项目',"openProject('"+r.project+"',3)",'primary')
+ if(j.kind==='comic'&&r)html+=button(r.review?'审核分镜':'打开漫剧项目',"openProject('"+r.project+"',"+(r.review?1:3)+")",'primary')
  if(r&&j.kind==='script')html+=button('采用此稿与资产','useScript('+i+')')
  const movie=r&&['video','wan','probe'].includes(j.kind)
  if(j.subtitles)html+='<a download="DramaStudio-'+j.id.slice(0,8)+'.srt" href="/media/'+j.id+'.srt">字幕 SRT</a>'
  if(movie)html+='<a download="DramaStudio-'+j.kind+'-'+j.id.slice(0,8)+'.mp4" href="/media/'+r+'">下载 MP4</a>'
  html+='</div>'
- if(j.kind==='comic'&&j.state==='running')html+='<p>本机模型正在编写分镜旁白，完成后将自动出图、配音和导出。</p>'
+ if(j.kind==='comic'&&j.state==='running')html+=j.args?.review?'<p>编写分镜草稿中，完成后可编辑并开始制作。</p>':'<p>本机模型正在编写分镜旁白，完成后将自动出图、配音和导出。</p>'
  if(j.error)html+='<p class="error">'+esc(j.error)+'</p>'
  if(j.args&&j.kind!=='video')html+='<details><summary>生成参数</summary><pre>'+esc(JSON.stringify(j.args,null,2))+'</pre></details>'
  if(r&&j.kind==='script'){
@@ -449,7 +449,7 @@ async function poll(){
   if(task&&['done','failed','cancelled'].includes(task.state)){
    following=null
    if(task.result&&tab===3&&!dirty&&!saving){
-    await openProject(task.result.project,3)
+    await openProject(task.result.project,task.result.review?1:3)
     setTimeout(poll,0)
     return
    }

@@ -28,6 +28,21 @@ class ComicTest(unittest.TestCase):
             self.assertTrue(jobs[-1]['args']['voice'])
             self.assertEqual(self.client.get('/api/projects/'+self.p['id']).json(),self.p)
             self.client.post('/api/batches/'+key+'/'+jobs[0]['args']['batch']+'/cancel')
+    def test_review_without_comfy(self):
+        req=dict(rev=1,kind='comic',style='color',mode='full',review=True)
+        self.assertEqual(self.client.post(self.url,json=req).json(),1)
+        with patch.object(comic.ai,'call',side_effect=comic.ai.httpx.ConnectError('offline')), \
+             patch.object(comic,'write_part',return_value=(self.panels,'小船')):
+            self.assertTrue(m.step())
+        result=self.client.get(self.url).json()[0]['result']
+        self.assertTrue(result['review'])
+        url='/api/jobs/'+result['project']
+        self.assertEqual(self.client.get(url).json(),[])
+        self.assertFalse(m.step())
+        self.assertEqual(self.client.post(url,json=dict(kind='episode',rev=1)).json(),9)
+        jobs=self.client.get(url).json()
+        self.client.post('/api/batches/'+result['project']+'/'+jobs[0]['args']['batch']+'/cancel')
+
     def test_input_limits(self):
         req=dict(rev=1,kind='comic',style='color',mode='quick')
         for count in (0,5,24,True,'12'):
