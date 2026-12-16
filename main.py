@@ -45,6 +45,8 @@ def execute(j):
     args=json.loads(j['args'])
     key=j['id']
     if j['kind'] in ('wan','probe'):
+        if args.get('batch') and not (MEDIA/args['file']).is_file():
+            raise RuntimeError('前置关键帧未完成，请检查出图任务后重新生成整集')
         def record_clip(ext):
             with db() as c: c.execute('update jobs set external=? where id=?',(ext,key))
         return wan.execute(args,key,j['external'],record_clip,MEDIA,j['kind']=='probe')
@@ -54,6 +56,15 @@ def execute(j):
         def record(ext):
             with db() as c: c.execute('update jobs set external=? where id=?',(ext,key))
         return image(ai.draw(args,key,j['external'],record),key)
+    if isinstance(args,dict):
+        args=args['shots']
+        with db() as c:
+            for i,s in enumerate(args,1):
+                if not (MEDIA/s['file']).is_file():
+                    raise RuntimeError(f'镜头 {i} 缺图，请补齐后重新生成整集')
+                try: validate_shot(c,j['project'],s)
+                except HTTPException as exc:
+                    raise RuntimeError(f'镜头 {i} 片段未完成，请检查任务后重新生成整集') from exc
     out=key+'.mp4'
     p=subprocess.run([VIDEO,str(ROOT/'render.py'),str(MEDIA),out],input=dump(args).encode(),
                      capture_output=True,timeout=1800,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
@@ -139,6 +150,17 @@ def compose(p,s):
     place='，'.join(a['look'] for a in p['places'] if a['name']==s['scene'])
     return '，'.join(filter(None,[p['style'],s['scene'],place,actors,s['view'],s['prompt']]))
 
+def validate_shot(c,key,s):
+    if type(s.get('duration')) is not int or not 1<=s['duration']<=15:
+        raise HTTPException(400,'每镜时长应为 1 到 15 整秒')
+    clip=s.get('clip')
+    if clip:
+        if not isinstance(clip,str) or not re.fullmatch(r'[0-9a-f]{32}\.mp4',clip):
+            raise HTTPException(400,'片段名称无效')
+        job=c.execute("select args,result from jobs where id=? and project=? and shot=? and kind='wan' and state='done'",(clip[:-4],key,s['id'])).fetchone()
+        if not job or json.loads(job['result'])!=clip or json.loads(job['args'])['file']!=s['file'] or not (MEDIA/clip).is_file():
+            raise HTTPException(400,'动态片段与当前镜头不匹配，请重新选择片段或改回静图')
+
 def wan_args(s):
     prompt=s.get('motion','').strip() or s['prompt'].strip()
     if not prompt: raise HTTPException(400,'请填写动作或画面描述')
@@ -159,11 +181,29 @@ def queue_batch(c,p,mode):
         count+=1
         return job
 
+    episode=mode=='episode'
+    targets=[]
+    # Job IDs also determine the media filenames. Queue images first to
+    # avoid swapping the image and video models for every shot.
     for i,s in enumerate(p['shots'],1):
-        if s.get('locked') or s.get('clip') or not s.get('file'): continue
-        if not re.fullmatch(r'[0-9a-f]{32}\.png',s['file']) or not (MEDIA/s['file']).is_file():
-            raise HTTPException(400,f'镜头 {i} 的图片已丢失')
-        enqueue_job('wan',s['id'],wan_args(s))
+        skip=s.get('locked') or s.get('clip')
+        if not episode and (skip or not s.get('file')): continue
+        if episode: validate_shot(c,key,s)
+        if s.get('file'):
+            if not re.fullmatch(r'[0-9a-f]{32}\.png',s['file']) or not (MEDIA/s['file']).is_file():
+                raise HTTPException(400,f'镜头 {i} 的图片已丢失')
+        elif skip:
+            raise HTTPException(400,f'镜头 {i} 缺图，请先解锁或选图')
+        else:
+            if not s['prompt'].strip(): raise HTTPException(400,f'镜头 {i} 缺少画面描述')
+            image_id=enqueue_job('image',s['id'],dict(prompt=compose(p,s),seed=int(s['seed']),
+                size=[576,1024] if p.get('hd') else [432,768]))
+            s['file']=image_id+'.png'
+        if not skip: targets.append(s)
+    for s in targets:
+        s['clip']=enqueue_job('wan',s['id'],wan_args(s))+'.mp4'
+    if episode and p['shots']:
+        enqueue_job('video','',dict(shots=p['shots']))
     if not count: raise HTTPException(400,'没有已选图且待生成的未锁定镜头')
     return count
 
@@ -179,7 +219,7 @@ def enqueue(key:str,b:dict):
         p=fetch(c,key)
         if p['rev']!=b['rev']: raise HTTPException(409,'请刷新项目')
         kind=b['kind']
-        if kind=='batch': return queue_batch(c,p,kind)
+        if kind in ('batch','episode'): return queue_batch(c,p,kind)
         tasks=[]
         if kind=='script':
             if not p['model'] or not p['text'].strip(): raise HTTPException(400,'请填写故事并选择在线的本地模型')
@@ -202,15 +242,7 @@ def enqueue(key:str,b:dict):
             for s in p['shots']:
                 if not re.fullmatch('[0-9a-f]{32}\\.png',s.get('file','')) or not (MEDIA/s['file']).is_file():
                     raise HTTPException(400,'请先为每个镜头选图或导入图片')
-                if type(s.get('duration')) is not int or not 1<=s['duration']<=15:
-                    raise HTTPException(400,'每镜时长应为 1 到 15 整秒')
-                clip=s.get('clip')
-                if clip:
-                    if not isinstance(clip,str) or not re.fullmatch(r'[0-9a-f]{32}\.mp4',clip):
-                        raise HTTPException(400,'片段名称无效')
-                    job=c.execute("select args,result from jobs where id=? and project=? and shot=? and kind='wan' and state='done'",(clip[:-4],key,s['id'])).fetchone()
-                    if not job or json.loads(job['result'])!=clip or json.loads(job['args'])['file']!=s['file'] or not (MEDIA/clip).is_file():
-                        raise HTTPException(400,'动态片段与当前镜头不匹配，请重新选择片段或改回静图')
+                validate_shot(c,key,s)
             if p['shots']: tasks=[('',p['shots'])]
         else: raise HTTPException(400,'任务类型错误')
         if not tasks: raise HTTPException(400,'没有可处理的镜头，请检查锁定状态')
@@ -221,10 +253,17 @@ def enqueue(key:str,b:dict):
             count+=1
         return count
 
+def job_details(j):
+    if j['kind'] in ('image','wan'): return json.loads(j['args'])
+    if j['kind']=='video' and j['args'].startswith('{'):
+        args=json.loads(j['args'])
+        return dict(batch=args['batch'],mode=args['mode'])
+    return None
+
 @app.get('/api/jobs/{key}')
 def jobs(key:str):
     with db() as c:
-        return [{**dict(j),'args':json.loads(j['args']) if j['kind'] in ('image','wan') else None,
+        return [{**dict(j),'args':job_details(j),
                 'result':json.loads(j['result']) if j['result'] else None} for j in c.execute('select * from jobs where project=? order by rowid desc',(key,))]
 
 @app.post('/api/change/{key}')

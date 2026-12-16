@@ -109,7 +109,7 @@ function totalSeconds(){return p.shots.reduce((v,x)=>v+(Number(x.duration)||0),0
 function board(){
  const s=current(),lock=s.locked
  const f=(label,k,n=0)=>field(label,'shots.'+pos+'.'+k,s[k],n,lock)
- return '<div class="row"><h1>'+esc(p.name)+'</h1><span class="grow"></span><small>'+p.shots.filter(x=>x.file).length+' / '+p.shots.length+' 已选图　·　整集 <span id="totalSeconds">'+totalSeconds()+'</span> 秒　·　9:16</small>'+button('批量补图',"run('image',true)")+button('批量图生视频',"startBatch('batch')")+button('导出整集',"run('video')",'primary')+'</div>'+
+ return '<div class="row"><h1>'+esc(p.name)+'</h1><span class="grow"></span><small>'+p.shots.filter(x=>x.file).length+' / '+p.shots.length+' 已选图　·　整集 <span id="totalSeconds">'+totalSeconds()+'</span> 秒　·　9:16</small>'+button('批量补图',"run('image',true)")+button('批量图生视频',"startBatch('batch')")+button('导出整集',"run('video')")+button('一键生成整集',"startBatch('episode')",'primary')+'</div>'+
  '<div class="strip">'+p.shots.map((x,i)=>'<button class="thumb '+(i===pos?'on':'')+'" onclick="pos='+i+';show()">'+(x.file?'<img src="/media/'+x.file+'">':'待选图')+'<span>'+num(i)+'　<span style="position:static;background:none;padding:0" id="duration'+i+'">'+x.duration+'</span>s '+(x.clip?'动态 ':'')+''+(x.locked?'◆':'')+'</span></button>').join('')+button('＋ 新镜头','addShot()')+'</div>'+
  '<div class="editor"><div class="panel"><div class="preview">'+(s.file?'<img src="/media/'+s.file+'">':'等待生成或导入图片')+'<div class="caption" id="cap">'+esc(s.line)+'</div></div></div>'+
  '<div class="panel"><div class="row"><h2>镜头 '+num(pos)+'</h2><span class="grow"></span>'+button('←','move(-1)','mini',pos===0)+button('→','move(1)','mini',pos===p.shots.length-1)+button(lock?'解锁':'锁定','current().locked=!current().locked;mark();show()','mini')+'</div>'+
@@ -129,11 +129,17 @@ async function upload(file){
  s.files.push(url);if(!s.locked){delete s.clip;s.file=url};mark();show()
 }
 async function startBatch(mode){
- const targets=p.shots.filter(x=>!x.locked&&!x.clip&&x.file)
- if(!targets.length)return toast('请先选图，已锁定或已采用片段的镜头会跳过')
+ const episode=mode==='episode'
+ const targets=p.shots.filter(x=>!x.locked&&!x.clip&&(episode||x.file))
+ const missing=targets.filter(x=>!x.file).length
+ if(!episode&&!targets.length)return toast('请先选图，已锁定或已采用片段的镜头会跳过')
  const project=p.id
- if(!await ask('批量图生视频','将串行生成 '+targets.length+' 个片段，每段约 2 秒。完成后自动采用，换图或修改动作后仅保留为候选。跳过已锁定、无图和已采用片段的镜头。','开始生成'))return
- if(project!==p.id)return
+ const revision=JSON.stringify(p.shots)
+ const hint=episode
+  ? '按当前分镜补 '+missing+' 张图、生成 '+targets.length+' 段视频，自动导出 '+totalSeconds()+' 秒无声整集。锁定镜头保持原样，已有片段直接复用。每段动态约 2 秒，余下时间定格。'
+  : '将串行生成 '+targets.length+' 个片段，每段约 2 秒。完成后自动采用，跳过已锁定、无图和已采用片段的镜头。'
+ if(!await ask(episode?'一键生成整集':'批量图生视频',hint+' 多镜头可能耗时较长，可在任务页停止排队。','开始生成'))return
+ if(project!==p.id||JSON.stringify(p.shots)!==revision)return toast('分镜已更新，请重新确认')
  await save()
  const n=await api('jobs/'+project,{kind:mode,rev:p.rev})
  toast('已加入 '+n+' 个任务')
@@ -151,7 +157,7 @@ function batchStatus(){
  if(!latest)return ''
  const batch=latest.args.batch, items=jobs.filter(j=>j.args?.batch===batch)
  const count=state=>items.filter(j=>j.state===state).length
- return '<section class="panel row"><strong>最近批次</strong>完成 '+count('done')+' / '+items.length+'　运行 '+count('running')+'　排队 '+count('queued')+'　失败 '+count('failed')+'　取消 '+count('cancelled')+'<span class="grow"></span>'+(count('queued')?button('停止排队',"stopBatch('"+batch+"')"):'')+'</section>'
+ return '<section class="panel row"><strong>'+(latest.args.mode==='episode'?'整集生成':'批量图生视频')+'</strong>完成 '+count('done')+' / '+items.length+'　运行 '+count('running')+'　排队 '+count('queued')+'　失败 '+count('failed')+'　取消 '+count('cancelled')+'<span class="grow"></span>'+(count('queued')?button('停止排队',"stopBatch('"+batch+"')"):'')+'</section>'
 }
 async function run(kind,batch=false){
  await save()
@@ -173,7 +179,7 @@ async function useClip(i){
 function history(){
  return '<h1>任务与成片</h1><p>按提交顺序串行执行。样片为 720 × 1280，24 fps，已采用的视频与静图按分镜时长拼接、烧录字幕，无音轨。</p>'+batchStatus()+ (jobs.map((j,i)=>{
  const no=p.shots.findIndex(s=>s.id===j.shot),r=j.result
- let html='<section class="panel job"><div class="row"><h3>'+({script:'剧本与分镜',image:'关键帧 '+(no>=0?num(no):'· 历史镜头'),video:'整集样片',probe:'静帧链路自检',wan:'单镜 · 2.04 秒 '+(no>=0?' · 镜头 '+num(no):'')})[j.kind]+'</h3><b>'+({done:'已完成',failed:'失败',queued:'等待中',running:'执行中',cancelled:'已取消'})[j.state]+'</b><small>'+j.id.slice(0,8)+'</small><div class="grow"></div>'
+ let html='<section class="panel job"><div class="row"><h3>'+({script:'剧本与分镜',image:'关键帧 '+(no>=0?num(no):'· 历史镜头'),video:j.args?.batch?'自动合成整集':'整集样片',probe:'静帧链路自检',wan:'单镜 · 2.04 秒 '+(no>=0?' · 镜头 '+num(no):'')})[j.kind]+'</h3><b>'+({done:'已完成',failed:'失败',queued:'等待中',running:'执行中',cancelled:'已取消'})[j.state]+'</b><small>'+j.id.slice(0,8)+'</small><div class="grow"></div>'
  if(j.state==='queued')html+=button('取消',"change("+i+",'cancel')")
  if(['failed','cancelled'].includes(j.state))html+=button('重试原任务',"change("+i+",'retry')")
  if(r&&j.kind==='image')html+='<a target="_blank" href="/media/'+r+'"><img src="/media/'+r+'"></a>'
@@ -185,10 +191,10 @@ function history(){
  if(r&&['video','wan','probe'].includes(j.kind))html+='<a download="DramaStudio.mp4" href="/media/'+r+'">下载 MP4</a>'
  html+='</div>'
  if(j.error)html+='<p class="error">'+esc(j.error)+'</p>'
- if(j.args)html+='<details><summary>生成参数</summary><pre>'+esc(JSON.stringify(j.args,null,2))+'</pre></details>'
+ if(j.args&&j.kind!=='video')html+='<details><summary>生成参数</summary><pre>'+esc(JSON.stringify(j.args,null,2))+'</pre></details>'
  if(j.kind==='script'&&r?.warnings?.length)html+='<p>采用后请核对</p><ul>'+r.warnings.map(w=>'<li>'+esc(w)+'</li>').join('')+'</ul>'
  if(r&&j.kind==='script')html+='<pre>'+esc(r.script)+'</pre>'
- if(r&&['video','wan','probe'].includes(j.kind))html+='<video controls src="/media/'+r+'"></video>'
+ if(r&&['video','wan','probe'].includes(j.kind))html+='<video controls preload="none" src="/media/'+r+'"></video>'
  return html+'</section>'
  }).join('')||'<div class="panel">暂无任务。去分镜工作台导出整集。</div>')
 }

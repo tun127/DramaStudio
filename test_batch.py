@@ -37,4 +37,48 @@ class BatchTests(unittest.TestCase):
         self.assertEqual(self.submit().status_code,400)
         self.assertFalse(self.jobs())
 
+    def test_episode_snapshot(self):
+        self.shots[0].update(file='',files=[])
+        self.shots[2]['locked']=True
+        self.create()
+        self.assertEqual(self.submit('episode').json(),4)
+        jobs=self.jobs()
+        self.assertEqual([j['kind'] for j in jobs],['image','wan','wan','video'])
+        self.assertEqual(len({j['args']['batch'] for j in jobs}),1)
+        def clip(args,key,*unused):
+            self.assertTrue((m.MEDIA/args['file']).exists())
+            (m.MEDIA/(key+'.mp4')).touch()
+            return key+'.mp4'
+        with patch.object(m.ai,'draw',return_value=Path('web/rain0.png').read_bytes()),patch.object(m.wan,'execute',clip):
+            for _ in range(3): self.assertTrue(m.step())
+        with patch.object(m.subprocess,'run') as run:
+            run.return_value.returncode=0
+            self.assertTrue(m.step())
+            shots=m.json.loads(run.call_args.kwargs['input'])
+        self.assertEqual(shots[0]['file'],jobs[0]['id']+'.png')
+        self.assertEqual(shots[1]['clip'],jobs[2]['id']+'.mp4')
+        self.assertNotIn('clip',shots[2])
+        p=client.get(self.url.replace('/jobs/','/projects/')).json()
+        p['shots']=shots
+        client.post('/api/save',json=p).raise_for_status()
+        self.assertEqual(client.post(self.url,json=dict(kind='episode',rev=2)).json(),1)
+        client.post('/api/change/'+self.jobs()[-1]['id'],json=dict(action='cancel'))
+
+    def test_missing_locked(self):
+        self.shots[-1].update(locked=True,file='')
+        self.create()
+        self.assertEqual(self.submit('episode').status_code,400)
+        self.assertFalse(self.jobs())
+
+    def test_failed_image_blocks_dependents(self):
+        self.shots=self.shots[:1]
+        self.shots[0].update(file='',files=[])
+        self.create()
+        self.assertEqual(self.submit('episode').json(),3)
+        with patch.object(m.ai,'draw',side_effect=ValueError('failed')),patch.object(m.wan,'execute') as wan,patch.object(m.subprocess,'run') as render:
+            while m.step(): pass
+            wan.assert_not_called()
+            render.assert_not_called()
+        self.assertEqual([j['state'] for j in self.jobs()],['failed']*3)
+
 if __name__=='__main__': unittest.main()
