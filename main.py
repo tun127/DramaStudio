@@ -139,12 +139,47 @@ def compose(p,s):
     place='，'.join(a['look'] for a in p['places'] if a['name']==s['scene'])
     return '，'.join(filter(None,[p['style'],s['scene'],place,actors,s['view'],s['prompt']]))
 
+def wan_args(s):
+    prompt=s.get('motion','').strip() or s['prompt'].strip()
+    if not prompt: raise HTTPException(400,'请填写动作或画面描述')
+    return dict(file=s.get('file',''),prompt=prompt,seed=int(s['seed']))
+
+def queue_batch(c,p,mode):
+    key=p['id']
+    if c.execute("select 1 from jobs where project=? and state in ('queued','running')",(key,)).fetchone():
+        raise HTTPException(409,'本项目还有任务，请等队列结束后再提交')
+    batch=uid()
+    count=0
+    def enqueue_job(kind,sid,args):
+        nonlocal count
+        job=uid()
+        args.update(batch=batch,mode=mode)
+        c.execute("insert into jobs(id,project,shot,kind,state,args) values(?,?,?,?,'queued',?)",
+                  (job,key,sid,kind,dump(args)))
+        count+=1
+        return job
+
+    for i,s in enumerate(p['shots'],1):
+        if s.get('locked') or s.get('clip') or not s.get('file'): continue
+        if not re.fullmatch(r'[0-9a-f]{32}\.png',s['file']) or not (MEDIA/s['file']).is_file():
+            raise HTTPException(400,f'镜头 {i} 的图片已丢失')
+        enqueue_job('wan',s['id'],wan_args(s))
+    if not count: raise HTTPException(400,'没有已选图且待生成的未锁定镜头')
+    return count
+
+@app.post('/api/batches/{key}/{batch}/cancel')
+def cancel_batch(key:str,batch:str):
+    with db() as c:
+        return c.execute("""update jobs set state='cancelled' where project=? and state='queued'
+                            and json_extract(args,'$.batch')=?""",(key,batch)).rowcount
+
 @app.post('/api/jobs/{key}')
 def enqueue(key:str,b:dict):
     with db() as c:
         p=fetch(c,key)
         if p['rev']!=b['rev']: raise HTTPException(409,'请刷新项目')
         kind=b['kind']
+        if kind=='batch': return queue_batch(c,p,kind)
         tasks=[]
         if kind=='script':
             if not p['model'] or not p['text'].strip(): raise HTTPException(400,'请填写故事并选择在线的本地模型')
