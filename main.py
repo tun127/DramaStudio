@@ -163,6 +163,11 @@ def backup_library():
     finally:
         picking.release()
 
+@app.post('/api/preflight')
+def check_local(b:dict):
+    import preflight
+    return dict(errors=preflight.check(VIDEO,*(b.get(k) is True for k in ('images','motion','export','voice'))))
+
 @app.get('/api/status')
 def status():
     return {**ai.status(),'video':Path(VIDEO).exists()}

@@ -147,6 +147,22 @@ function updateLength(){
  $('storyLength').textContent=size+' / '+max+' 字'+(size>max?' · 请增加镜头或精简故事':'')
  $('storyLength').classList.toggle('error',size>max)
 }
+async function checkLocal(images,motion,exportVideo,voice){
+ const box=$('checking')
+ if(box.open)return false
+ box.showModal()
+ let report
+ try{
+  report=await Promise.race([
+   api('preflight',{images,motion,export:exportVideo,voice}),
+   new Promise(resolve=>box.onclose=()=>resolve(null))
+  ])
+  if(!report||!box.open)return false
+ }finally{box.onclose=null;if(box.open)box.close()}
+ if(!report.errors.length)return true
+ await ask('制作环境需要处理',report.errors.join('　'),'知道了')
+ return false
+}
 async function launchComic(review=false){
  if(launching)return
  if(!p.text.trim()){document.querySelector('[data-path=text]').focus();return toast('请先填写故事或创意')}
@@ -160,6 +176,9 @@ async function launchComic(review=false){
  try{
   await save()
   if(p.id!==source)return
+  const rev=p.rev
+  if(!review&&!await checkLocal(true,mode!=='quick',true,true))return
+  if(p.id!==source||dirty||saving||p.rev!==rev)return toast('项目已变化，请重新开始')
   const count=await api('jobs/'+source,{rev:p.rev,kind:'comic',review,fitMotion:true,mode,style,count:panelCount,music})
   if(!count)return toast('编剧任务已在队列中')
   following=source
@@ -274,13 +293,16 @@ async function startBatch(mode){
  const missing=targets.filter(x=>!x.file).length
  if(!episode&&!targets.length)return toast('请先选图，已锁定或已采用片段的镜头会跳过')
  const project=p.id
- const revision=JSON.stringify(p.shots)
+ const snapshot=()=>JSON.stringify([p.shots,p.comicMode,p.voice,p.music,p.musicLevel,p.fitMotion,p.visualGuide,p.style,p.people,p.places,p.hd])
+ const revision=snapshot()
  const hint=episode
   ? '按当前分镜补 '+missing+' 张图、生成 '+videos+' 段视频，自动导出 '+totalSeconds()+' 秒整集。'+(p.voice?'配音长于镜头时自动延长。':p.music&&p.music!=='off'?'仅配乐。':'无声。')+'锁定镜头保持原样，已有片段直接复用。'+(videos?(p.fitMotion?'每段约 2 秒，最多慢放至约 4 秒，余下定格。':'每段动态约 2 秒，余下时间定格。'):'')
   : '将串行生成 '+targets.length+' 个片段，每段约 2 秒。完成后自动采用，跳过已锁定、无图和已采用片段的镜头。'
  if(!await ask(episode?'一键生成整集':'批量图生视频',hint+' 多镜头可能耗时较长，可在任务页停止排队。','开始生成'))return
- if(project!==p.id||JSON.stringify(p.shots)!==revision)return toast('分镜已更新，请重新确认')
+ if(!await checkLocal(missing>0,videos>0,episode,!!p.voice))return
+ if(project!==p.id||snapshot()!==revision)return toast('分镜已更新，请重新确认')
  await save()
+ if(project!==p.id||snapshot()!==revision)return toast('分镜已更新，请重新确认')
  const n=await api('jobs/'+project,{kind:mode,rev:p.rev})
  toast('已加入 '+n+' 个任务')
  filterJobs('all');await poll()

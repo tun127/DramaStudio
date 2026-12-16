@@ -30,10 +30,14 @@
 <button id="backupLibrary">备份全部项目与媒体</button></div><p id="backupResult" role="status"></p>
 <div id="versionList"></div>
 </dialog>
+<dialog id="checking" aria-labelledby="checkTitle">
+<h2 id="checkTitle">正在检查制作环境</h2><p>按本次制作所需检查模型、编码器或语音。尚未提交生成任务。</p>
+<form method="dialog"><button>取消制作</button></form>
+</dialog>
 <dialog id="actionBox" aria-labelledby="actionTitle">
 <form id="actionForm">
 <h2 id="actionTitle"></h2><p id="actionHint"></p>
 <label class="field" id="nameField">项目名称<input id="newName" maxlength="100" autocomplete="off" placeholder="例如 雨后的车站"></label>
 <div class="row"><span class="grow"></span><button type="button" id="back">取消</button><button class="primary" id="proceed">创建项目</button></div>
 </form></dialog>
-<script src="/web/review.js?v=1"></script><script src="/web/app.js?v=23"></script><script src="/web/shelf.js?v=1"></script></html>
+<script src="/web/review.js?v=1"></script><script src="/web/app.js?v=24"></script><script src="/web/shelf.js?v=1"></script></html>
