@@ -61,7 +61,7 @@ async function openProject(key,t=1){
  p=await api('projects/'+(key||list[0].id));pos=0;tool='edit';filter='all';limit=12;jobs=[]
  $('projects').innerHTML=list.map(x=>'<option value="'+x.id+'">'+esc(x.name)+'</option>').join('')
  $('projects').value=p.id;$('sync').textContent='已保存 · v'+p.rev
- $('queue').disabled=false;show(t);await poll()
+ $('queue').disabled=false;show(p.comicMode&&!key?3:t);await poll()
 }
 function button(label,action,cls='',disabled=false){return '<button class="'+cls+'" onclick="'+action+'" '+(disabled?'disabled':'')+'>'+label+'</button>'}
 function field(label,path,value,rows=0,disabled=false){
@@ -115,10 +115,58 @@ function show(t=tab){
   if(thumb)strip.scrollLeft=thumb.offsetLeft-(strip.clientWidth-thumb.clientWidth)/2
  }
 }
+let following=null,launching=false
+const modes={quick:'快速运镜',highlight:'首镜动态',full:'全镜动态'}
+function modeOptions(selected){
+ return Object.entries(modes).map(([k,v])=>'<option value="'+k+'" '+(k===selected?'selected':'')+'>'+v+'</option>').join('')
+}
+function comicControls(){
+ return '<section class="comic"><div class="comic-head"><h2>一键生成漫剧</h2><small>四镜短篇 · 中文旁白 · 竖屏 MP4</small></div>'+
+ '<div class="comic-options"><label>漫画风格<select id="comicStyle"><option value="color">彩色条漫</option><option value="ink">国风水墨</option><option value="anime">日系动画</option></select></label>'+
+ '<label>制作模式<select id="comicMode" onchange="describeMode()">'+modeOptions('quick')+'</select></label></div>'+
+ '<p id="modeHint">四张漫画图缓慢推拉，无需视频模型。自动创建独立项目。</p>'+
+ button(icon(paths[3])+'一键生成漫剧','launchComic()','primary',launching)+
+ '<small>自动拆镜、出图、配音、字幕与合成</small></section>'
+}
+function describeMode(){
+ $('modeHint').textContent={quick:'四张漫画图缓慢推拉，无需视频模型。',highlight:'第一镜用 Wan 生成约 2 秒动态画面，其余三镜使用推拉运镜。',full:'逐镜调用 Wan，耗时较长。每镜约 2 秒动态，剩余时长保持尾帧。'}[$('comicMode').value]+'自动创建独立项目。'
+}
+async function launchComic(){
+ if(launching)return
+ if(!p.text.trim()){document.querySelector('[data-path=text]').focus();return toast('请先填写故事或创意')}
+ if(!p.model&&$('writer').value){p.model=$('writer').value;mark()}
+ if(!health.models.includes(p.model))return toast('请先选择在线的本机编剧模型')
+ if(!health.comfy||!health.video)return toast('请启动 ComfyUI 并检查视频编码环境，然后重新检测')
+ const source=p.id,mode=$('comicMode').value,style=$('comicStyle').value
+ launching=true
+ try{
+  await save()
+  if(p.id!==source)return
+  const count=await api('jobs/'+source,{rev:p.rev,kind:'comic',mode,style})
+  if(!count)return toast('编剧任务已在队列中')
+  following=source
+  if(p.id===source){filterJobs('all');await poll()}
+ }finally{launching=false}
+}
+function comicProgress(){
+ if(!p.comicMode)return ''
+ const batch=jobs.find(j=>j.args?.mode&&j.args.mode!=='batch')?.args.batch
+ if(!batch)return ''
+ const group=jobs.filter(j=>j.args?.batch===batch)
+ const final=group.find(j=>j.kind==='video')
+ const running=group.find(j=>j.state==='running')
+ const done=group.filter(j=>j.state==='done').length
+ const status=final?.result?'漫剧已完成':group.some(j=>j.state==='failed')?'有任务失败，请检查下方记录':running?({image:'正在绘制关键帧',wan:'正在生成动态片段',video:final?.args.voice?'正在配音与合成':'正在合成'})[running.kind]:group.some(j=>j.state==='queued')?'排队中':'批次已停止'
+ return '<div class="comic-result"><div><h2>'+status+'</h2><small>'+esc(modes[p.comicMode])+' · '+done+' / '+group.length+' 项已完成</small></div>'+
+ (final?.result?'<a class="download" href="/media/'+final.result+'" download="DramaStudio-'+final.id.slice(0,8)+'.mp4">下载漫剧 MP4</a>':'')+
+ button('查看分镜','show(1)')+'</div>'
+}
+
 function story(){
- return '<h1>剧本创作</h1><div class="cols"><section class="panel"><h2>故事与风格</h2>'+field('项目名称','name',p.name)+field('画面风格 · 所有镜头共用','style',p.style)+field('故事或创意 · 建议 1500 字以内','text',p.text,5)+
- '<label class="field">本机 Ollama<select onchange="p.model=this.value;mark()"><option value="">选择模型</option>'+health.models.map(m=>'<option '+(p.model===m?'selected':'')+'>'+esc(m)+'</option>').join('')+'</select></label>'+
- button('AI 改编并拆镜',"run('script')",'primary',!health.models.length)+'<p>新稿保存在任务页，确认采用后更新分镜。未连接时可直接手写剧本。</p></section><section class="panel">'+'<h2>分场剧本</h2>'+field('每行一个镜头，单行按句号拆分','script',p.script,15)+button('按行拆镜','splitLines()')+' '+button('查看分镜','show(1)')+'</section></div>'
+ const selected=p.model||health.models.find(m=>m.startsWith('qwen2.5:'))||health.models[0]||''
+ return '<h1>剧本创作</h1><div class="cols"><section class="panel"><h2>故事与风格</h2>'+field('项目名称','name',p.name)+field('手动创作风格 · 漫剧使用下方预设','style',p.style)+field('故事或创意 · 建议 1500 字以内','text',p.text,5)+
+ '<label class="field">本机编剧模型 · Ollama<select id="writer" onchange="p.model=this.value;mark()"><option value="">选择模型</option>'+health.models.map(m=>'<option '+(selected===m?'selected':'')+'>'+esc(m)+'</option>').join('')+'</select></label>'+
+ comicControls()+'</section><section class="panel"><h2>手动创作</h2><p>沿用左侧故事和画面风格，先审稿再制作。</p>'+button('AI 改编并拆镜',"run('script')",'',!health.models.length)+'<p>新稿保存在任务页，确认采用后更新分镜。</p><hr>'+'<h2>分场剧本</h2>'+field('每行一个镜头，单行按句号拆分','script',p.script,15)+button('按行拆镜','splitLines()')+' '+button('查看分镜','show(1)')+'</section></div>'
 }
 async function replaceShots(shots){
  if(!shots.length||!await ask('替换分镜','现有分镜及选图将被替换。需要保留时请先导出 JSON。','确认替换'))return false
@@ -157,7 +205,7 @@ function board(){
  const f=(label,k,n=0)=>field(label,'shots.'+pos+'.'+k,s[k],n,lock)
  const count=p.shots.length
  const stats=p.shots.filter(x=>x.file).length+' / '+count+' 已选图　·　'+p.shots.filter(x=>x.clip).length+' 动态　·　<span id="totalSeconds">'+totalSeconds()+'</span> 秒'
- const actions='<label class="voice"><input type="checkbox" '+(p.voice?'checked':'')+' onchange="p.voice=this.checked;mark()">中文配音</label>'+button('批量补图',"run('image',true)")+button('批量图生视频',"startBatch('batch')")+
+ const actions=(p.comicMode?'<select aria-label="整集制作模式" onchange="p.comicMode=this.value;mark()">'+modeOptions(p.comicMode)+'</select>':'')+'<label class="voice"><input type="checkbox" '+(p.voice?'checked':'')+' onchange="p.voice=this.checked;mark()">中文配音</label>'+button('批量补图',"run('image',true)")+button('批量图生视频',"startBatch('batch')")+
    button('导出整集',"run('video')")+button(icon('M5 4l14 8-14 8z')+'一键生成整集',"startBatch('episode')",'primary')
  const strip=p.shots.map((x,i)=>
   '<button class="thumb '+(i===pos?'on':'')+'" aria-pressed="'+(i===pos)+'" aria-label="镜头 '+num(i)+'" title="'+esc(x.prompt||'待填写')+'" onclick="selectShot('+i+')">'+
@@ -200,12 +248,13 @@ async function upload(file){
 async function startBatch(mode){
  const episode=mode==='episode'
  const targets=p.shots.filter(x=>!x.locked&&!x.clip&&(episode||x.file))
+ const videos=episode&&p.comicMode==='quick'?0:episode&&p.comicMode==='highlight'?Number(targets.includes(p.shots[0])):targets.length
  const missing=targets.filter(x=>!x.file).length
  if(!episode&&!targets.length)return toast('请先选图，已锁定或已采用片段的镜头会跳过')
  const project=p.id
  const revision=JSON.stringify(p.shots)
  const hint=episode
-  ? '按当前分镜补 '+missing+' 张图、生成 '+targets.length+' 段视频，自动导出 '+totalSeconds()+' 秒整集。'+(p.voice?'配音长于镜头时自动延长。':'无声。')+'锁定镜头保持原样，已有片段直接复用。每段动态约 2 秒，余下时间定格。'
+  ? '按当前分镜补 '+missing+' 张图、生成 '+videos+' 段视频，自动导出 '+totalSeconds()+' 秒整集。'+(p.voice?'配音长于镜头时自动延长。':'无声。')+'锁定镜头保持原样，已有片段直接复用。'+(videos?'每段动态约 2 秒，余下时间定格。':'')
   : '将串行生成 '+targets.length+' 个片段，每段约 2 秒。完成后自动采用，跳过已锁定、无图和已采用片段的镜头。'
  if(!await ask(episode?'一键生成整集':'批量图生视频',hint+' 多镜头可能耗时较长，可在任务页停止排队。','开始生成'))return
  if(project!==p.id||JSON.stringify(p.shots)!==revision)return toast('分镜已更新，请重新确认')
@@ -227,9 +276,10 @@ function batchStatus(){
  const batch=latest.args.batch, items=jobs.filter(j=>j.args?.batch===batch)
  const count=state=>items.filter(j=>j.state===state).length
  const finished=count('done')+count('failed')+count('cancelled')
- return '<section class="panel row batch"><strong>'+(latest.args.mode==='episode'?'整集生成':'批量图生视频')+'</strong>完成 '+count('done')+' / '+items.length+'　运行 '+count('running')+'　排队 '+count('queued')+'　失败 '+count('failed')+'　取消 '+count('cancelled')+'<span class="grow"></span>'+(count('queued')?button('停止排队',"stopBatch('"+batch+"')"):'')+'<progress aria-label="已结束任务" max="'+items.length+'" value="'+finished+'"></progress></section>'
+ return '<section class="panel row batch"><strong>'+(latest.args.mode==='batch'?'批量图生视频':'整集生成')+'</strong>完成 '+count('done')+' / '+items.length+'　运行 '+count('running')+'　排队 '+count('queued')+'　失败 '+count('failed')+'　取消 '+count('cancelled')+'<span class="grow"></span>'+(count('queued')?button('停止排队',"stopBatch('"+batch+"')"):'')+'<progress aria-label="已结束任务" max="'+items.length+'" value="'+finished+'"></progress></section>'
 }
 async function run(kind,batch=false){
+ if(kind==='script'&&!p.model&&$('writer')?.value){p.model=$('writer').value;mark()}
  await save()
  const ids=batch?p.shots.filter(s=>!s.locked&&!s.file).map(s=>s.id):[current().id]
  const n=await api('jobs/'+p.id,{kind,rev:p.rev,ids})
@@ -251,7 +301,7 @@ const filters=[
  ['all','全部',()=>true],
  ['active','进行中',j=>['queued','running'].includes(j.state)],
  ['failed','失败',j=>j.state==='failed'],
- ['script','剧本',j=>j.kind==='script'],
+ ['script','剧本',j=>['script','comic'].includes(j.kind)],
  ['image','图片',j=>j.kind==='image'],
  ['wan','单镜视频',j=>j.kind==='wan'],
  ['video','整集',j=>j.kind==='video']
@@ -266,12 +316,12 @@ function history(){
   '<button aria-pressed="'+(key===filter)+'" onclick="filterJobs(this.dataset.filter)" data-filter="'+key+'">'+name+'<small>'+jobs.filter(predicate).length+'</small></button>').join('')
  const more=items.length>limit?button('显示更多 · 还剩 '+(items.length-limit)+' 项','limit+=12;show(3)','more'):''
  return '<div class="row task-title"><h1>任务与成片</h1><small>竖屏 720 × 1280　·　24 fps　·　字幕 / 可选配音</small></div>'+
-  batchStatus()+'<div class="filters" aria-label="任务筛选">'+buttons+'</div>'+
+  comicProgress()+batchStatus()+'<div class="filters" aria-label="任务筛选">'+buttons+'</div>'+
   (items.slice(0,limit).map(({j,i})=>jobCard(j,i)).join('')||'<div class="panel blank">'+(jobs.length?'此分类暂无任务。':'暂无任务，可先在分镜工作台生成图片。')+'</div>')+more
 }
 function jobCard(j,i){
  const no=p.shots.findIndex(s=>s.id===j.shot),r=j.result
- const title={script:'剧本与分镜',image:'关键帧',video:j.args?.batch?'自动合成整集':'整集样片',probe:'静帧自检',wan:'单镜视频 · 2.04 秒'}[j.kind]+(j.args?.voice?' · 中文配音':'')
+ const title={comic:'漫剧编排',script:'剧本与分镜',image:'关键帧',video:j.args?.batch?'自动合成整集':'整集样片',probe:'静帧自检',wan:'单镜视频 · 2.04 秒'}[j.kind]+(j.args?.voice?' · 中文配音':'')
  const state={done:'已完成',failed:'失败',queued:'等待中',running:'运行中',cancelled:'已取消'}[j.state]
  const preview=r&&j.kind==='image'?'<a class="still" target="_blank" rel="noopener" href="/media/'+r+'"><img loading="lazy" alt="查看原图" src="/media/'+r+'"></a>':''
  const shotLink=no>=0?button('镜头 '+num(no),'selectShot('+no+')','mini link'):j.shot?'<small>历史镜头</small>':''
@@ -282,10 +332,12 @@ function jobCard(j,i){
   const s=p.shots[no],used=s.clip===r
   html+=button(used?'已采用':s.locked?'请解锁镜头':s.file!==j.args.file?'请选回原图':'用于镜头 '+num(no),'useClip('+i+')','primary',used||s.locked||s.file!==j.args.file)
  }
+ if(j.kind==='comic'&&r)html+=button('打开漫剧项目',"openProject('"+r.project+"',3)",'primary')
  if(r&&j.kind==='script')html+=button('采用此稿与资产','useScript('+i+')')
  const movie=r&&['video','wan','probe'].includes(j.kind)
  if(movie)html+='<a download="DramaStudio-'+j.kind+'-'+j.id.slice(0,8)+'.mp4" href="/media/'+r+'">下载 MP4</a>'
  html+='</div>'
+ if(j.kind==='comic'&&j.state==='running')html+='<p>本机模型正在编写四镜旁白，完成后将自动出图、配音和导出。</p>'
  if(j.error)html+='<p class="error">'+esc(j.error)+'</p>'
  if(j.args&&j.kind!=='video')html+='<details><summary>生成参数</summary><pre>'+esc(JSON.stringify(j.args,null,2))+'</pre></details>'
  if(r&&j.kind==='script'){
@@ -317,6 +369,17 @@ async function poll(){
  try{
  const key=p.id,list=await api('jobs/'+key)
  if(p.id!==key)return
+ if(following===key){
+  const task=list.find(j=>j.kind==='comic')
+  if(task&&['done','failed','cancelled'].includes(task.state)){
+   following=null
+   if(task.result&&tab===3&&!dirty&&!saving){
+    await openProject(task.result.project,3)
+    setTimeout(poll,0)
+    return
+   }
+  }
+ }
  const changed=JSON.stringify(jobs)!==JSON.stringify(list);jobs=list
  let added=false
  for(const j of [...jobs].reverse()){
@@ -342,7 +405,7 @@ async function detect(){
  health=await api('status')
  const status=(name,on)=>'<div class="service">'+name+'<span class="'+(on?'online':'offline')+'">'+(on?'在线':'离线')+'</span></div>'
  $('health').innerHTML=status('ComfyUI',health.comfy)+status('Ollama',health.models.length)+'<div>可用显存　'+(health.free?(health.free/1024).toFixed(1)+' GB':'未知')+'</div>'
- if(tab===0&&p&&!document.activeElement.dataset.path)show()
+ if(tab===0&&p&&!document.activeElement.dataset.path){const mode=$('comicMode').value,style=$('comicStyle').value;show();$('comicMode').value=mode;$('comicStyle').value=style;describeMode()}
 }
 $('queue').disabled=true
 $('new').onclick=()=>create()

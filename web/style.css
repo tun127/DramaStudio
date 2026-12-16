@@ -145,3 +145,24 @@ progress::-webkit-progress-bar{background:#353b44;border-radius:6px}progress::-w
 .actions .voice{display:flex;align-items:center;gap:6px;white-space:nowrap;margin:0;flex:none;cursor:pointer}
 .voice input{margin:0;width:17px;min-height:17px;accent-color:var(--accent)}
 @media(max-width:680px){.actions .voice{grid-column:1/-1;padding-block:6px}}
+.comic,.comic-result{margin-top:18px;padding:18px;border:1px solid #594832;border-radius:12px;background:linear-gradient(130deg,#30291f,#201f20)}
+.comic-head,.comic-options,.comic-result{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.comic-head{justify-content:space-between;gap:6px}.comic .comic-head h2{margin:0;color:#ffda9f}
+.comic-options label{min-width:115px;margin-bottom:0}
+.comic select{display:block;width:100%;margin-top:5px;background:#181818;border-color:#544737}
+.comic .primary{width:100%;padding:10px;font-size:15px}
+.comic>small{display:block;text-align:center;margin-top:8px}
+.comic-result>div{margin-right:auto}.comic-result+.batch{margin-top:12px}
+.comic-result .download{background:var(--accent);color:#221b14;font-weight:600}
+.actions select{font-size:13px;min-width:0}
+@media(max-width:680px){.comic,.comic-result{padding:12px}.comic-options{gap:6px}.actions select{grid-column:1/-1}}
+
+@media(min-width:961px) and (max-height:860px){
+ main[data-tab="0"]{padding-top:12px}
+ main[data-tab="0"] h1{font-size:20px;margin-bottom:10px}
+ main[data-tab="0"] .field{margin:7px 0}
+ main[data-tab="0"] .panel{padding:15px}
+ main[data-tab="0"] [data-path=text]{height:90px}
+ main[data-tab="0"] [data-path=script]{height:290px}
+ .comic{margin-top:12px;padding:13px}
+}
