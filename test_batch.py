@@ -53,7 +53,11 @@ class BatchTests(unittest.TestCase):
             for _ in range(3): self.assertTrue(m.step())
         with patch.object(m.subprocess,'run') as run:
             run.return_value.returncode=0
+            run.return_value.stdout=b'{"seconds":6,"frames":144}'
             self.assertTrue(m.step())
+            final=self.jobs()[-1]
+            self.assertEqual(final['state'],'done',final['error'])
+            self.assertEqual(final['report']['frames'],144)
             shots=m.json.loads(run.call_args.kwargs['input'])
         self.assertEqual(shots[0]['file'],jobs[0]['id']+'.png')
         self.assertEqual(shots[1]['clip'],jobs[2]['id']+'.mp4')
