@@ -3,15 +3,21 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>DramaStudio · 短剧工作台</title>
-<link rel="stylesheet" href="/web/style.css?v=20">
+<link rel="stylesheet" href="/web/style.css?v=22">
 <aside>
  <div class="brand"><svg width="30" height="30" viewBox="0 0 32 32" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M3 4h11a12 12 0 0 1 0 24H3l5-10H2l4-8H0zm10 6v12l10-6z"/></svg>DramaStudio</div>
  <nav id="tabs" aria-label="工作区"></nav>
- <footer><button id="queue" onclick="filterJobs('all')">任务队列</button><div id="health">检测本机服务…</div><button id="refresh">重新检测</button></footer>
+ <footer><button id="shelf">项目库</button><button id="queue" onclick="filterJobs('all')">任务队列</button><div id="health">检测本机服务…</div><button id="refresh">重新检测</button></footer>
 </aside>
 <header><select id="projects" aria-label="当前项目"></select><button id="new">＋ 新项目</button><span class="grow"></span><small id="sync" role="status"></small><button id="save">保存</button><button id="versions">版本</button><button id="backup" title="仅导出项目配置，不含媒体">导出 JSON</button></header>
 <main id="main"></main>
 <div id="toast" role="status"></div>
+<dialog id="shelfBox" aria-labelledby="shelfTitle">
+<div class="row"><h2 id="shelfTitle">项目库</h2><span class="grow"></span><button onclick="this.closest('dialog').close()">关闭</button></div>
+<div class="row"><input type="search" id="findProject" placeholder="搜索项目名" aria-label="搜索项目名"><select id="shelfFilter" aria-label="筛选项目"><option value="all">全部项目</option><option value="active">有待办</option><option value="export">有成片</option></select></div>
+<p role="status" id="shelfCount"></p>
+<div id="shelfItems"></div>
+</dialog>
 <dialog id="readBox" aria-labelledby="readTitle">
 <div class="row"><h2 id="readTitle">通读分镜</h2><span class="grow"></span><button onclick="this.closest('dialog').close()">关闭</button></div>
 <p id="readSummary"></p>
@@ -30,4 +36,4 @@
 <label class="field" id="nameField">项目名称<input id="newName" maxlength="100" autocomplete="off" placeholder="例如 雨后的车站"></label>
 <div class="row"><span class="grow"></span><button type="button" id="back">取消</button><button class="primary" id="proceed">创建项目</button></div>
 </form></dialog>
-<script src="/web/review.js?v=1"></script><script src="/web/app.js?v=21"></script></html>
+<script src="/web/review.js?v=1"></script><script src="/web/app.js?v=21"></script><script src="/web/shelf.js?v=1"></script></html>

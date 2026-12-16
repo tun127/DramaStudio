@@ -172,6 +172,37 @@ def projects():
     with db() as c:
         return [dict(id=r['id'],name=json.loads(r['body'])['name']) for r in c.execute('select * from projects order by updated desc')]
 
+@app.get('/api/library')
+def library():
+    """List projects without sending scripts, prompts or job arguments."""
+    with db() as c:
+        rows=c.execute("select * from projects order by updated desc").fetchall()
+        jobs=c.execute("""select project,kind,state,result from jobs
+                      where state in ('running','queued','paused') or
+                      (kind in ('image','video') and state='done') order by rowid desc""").fetchall()
+    lookup={}
+    for j in jobs:
+        info=lookup.setdefault(j['project'],dict(running=0,queued=0,paused=0))
+        if j['state']!='done':
+            info[j['state']]+=1
+        elif j['kind'] not in info and j['result']:
+            name=json.loads(j['result'])
+            suffix='png' if j['kind']=='image' else 'mp4'
+            if isinstance(name,str) and re.fullmatch(r'[0-9a-f]{32}\.'+suffix,name) and (MEDIA/name).is_file():
+                info[j['kind']]=name
+    items=[]
+    for row in rows:
+        data=json.loads(row['body'])
+        details=lookup.get(row['id'],dict(running=0,queued=0,paused=0))
+        shots=data.get('shots',[])
+        cover=next((x['file'] for x in shots if re.fullmatch(r'[0-9a-f]{32}\.png',x.get('file') or '')
+                    and (MEDIA/x['file']).is_file()),details.get('image',''))
+        video=details.get('video','')
+        items.append(dict(id=row['id'],name=data['name'],updated=row['updated'],shots=len(shots),
+                          cover=cover,video=video,paused=details['paused'],
+                          active=details['running']+details['queued']))
+    return items
+
 def fetch(c,key):
     r=c.execute('select * from projects where id=?',(key,)).fetchone()
     if not r: raise HTTPException(404,'项目不存在')
