@@ -158,15 +158,52 @@ def draw(args,jid,external,record):
         wf=workflow(args['prompt'],args['seed'],*args['size'],'DramaStudio/'+jid)
         external=call(COMFY+'/prompt',{'prompt':wf},60)['prompt_id']
         record(external)
-    for _ in range(900):
-        h=call(COMFY+'/history/'+external).get(external)
-        if h:
-            if '10' not in h.get('outputs',{}):
-                raise RuntimeError('出图失败 '+str(h.get('status',''))[-500:])
-            im=h['outputs']['10']['images'][0]
-            r=client.get(COMFY+'/view',params=im,timeout=60)
-            r.raise_for_status()
-            return r.content
+    h=wait_history(external,1800)
+    if '10' not in h.get('outputs',{}):
+        raise RuntimeError('出图失败 '+str(h.get('status',''))[-500:])
+    im=h['outputs']['10']['images'][0]
+    r=client.get(COMFY+'/view',params=im,timeout=60)
+    r.raise_for_status()
+    return r.content
+
+
+class LostPrompt(RuntimeError):
+    """ComfyUI no longer has this ID. Never re-submit automatically."""
+
+def wait_history(external,timeout):
+    deadline=time.monotonic()+timeout
+    absent=0
+    retry_after=0
+    while time.monotonic()<deadline:
+        try:
+            record=call(COMFY+'/history/'+external).get(external)
+            if record: return record
+            if time.monotonic()>=retry_after:
+                q=call(COMFY+'/queue')
+                active=q['queue_pending']+q['queue_running']
+                found=any(len(item)>1 and item[1]==external for item in active)
+                absent=0 if found else absent+1
+                retry_after=time.monotonic()+(15 if found else 4)
+                if absent>=3:
+                    # A task can finish between reading history and the queue.
+                    record=call(COMFY+'/history/'+external).get(external)
+                    if record: return record
+                    raise LostPrompt('ComfyUI 已无此编号，核对已有结果后重试将重新生成')
+        except httpx.TransportError as exc:
+            # A disconnected service is not evidence of a missing prompt.
+            absent=0
+            if not wait_for_service(deadline):
+                raise RuntimeError('ComfyUI 暂时无法连接，重试将查询原编号') from exc
         time.sleep(2)
     raise RuntimeError('等待超时，重试将按原任务编号查询')
 
+def wait_for_service(deadline):
+    stop=min(deadline,time.monotonic()+30)
+    while time.monotonic()<stop:
+        time.sleep(2)
+        try:
+            call(COMFY+'/queue')
+            return True
+        except httpx.TransportError:
+            pass
+    return False

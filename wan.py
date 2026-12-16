@@ -53,24 +53,18 @@ def execute(args,key,external,record,folder,probe=False):
         graph=workflow(image,args['prompt'],args['seed'],'DramaStudio/'+key,probe)
         external=ai.call(ai.COMFY+'/prompt',{'prompt':graph},60)['prompt_id']
         record(external)
-    for _ in range(1800):
-        h=ai.call(ai.COMFY+'/history/'+external).get(external)
-        if h:
-            outputs=h.get('outputs',{}).get('58',{})
-            for files in outputs.values():
-                if not isinstance(files,list): continue
-                for f in files:
-                    if isinstance(f,dict) and f.get('filename','').lower().endswith('.mp4'):
-                        r=ai.client.get(ai.COMFY+'/view',params={k:f[k] for k in ('filename','type','subfolder') if k in f},timeout=90)
-                        r.raise_for_status()
-                        if r.content[4:8]!=b'ftyp': raise RuntimeError('无效的 MP4')
-                        dst=folder/(key+'.mp4')
-                        tmp=dst.with_suffix('.part')
-                        tmp.write_bytes(r.content)
-                        tmp.replace(dst)
-                        return dst.name
-            raise RuntimeError('视频执行失败 '+str(outputs)[:150]+str(h.get('status'))[-300:])
-        time.sleep(2)
-    raise RuntimeError('等待视频超时，重试将按原编号查询')
-
-
+    h=ai.wait_history(external,3600)
+    outputs=h.get('outputs',{}).get('58',{})
+    for files in outputs.values():
+        if not isinstance(files,list): continue
+        for f in files:
+            if isinstance(f,dict) and f.get('filename','').lower().endswith('.mp4'):
+                r=ai.client.get(ai.COMFY+'/view',params={k:f[k] for k in ('filename','type','subfolder') if k in f},timeout=90)
+                r.raise_for_status()
+                if r.content[4:8]!=b'ftyp': raise RuntimeError('无效的 MP4')
+                dst=folder/(key+'.mp4')
+                tmp=dst.with_suffix('.part')
+                tmp.write_bytes(r.content)
+                tmp.replace(dst)
+                return dst.name
+    raise RuntimeError('视频执行失败 '+str(outputs)[:150]+str(h.get('status'))[-300:])

@@ -94,6 +94,10 @@ def step():
             return True
         result=dump(output)
         state,error='done',''
+    except ai.LostPrompt as e:
+        with db() as c:
+            c.execute("update jobs set state='failed',external='',error=? where id=?",(str(e),j['id']))
+        return True
     except Exception as e:
         state,error,result='failed',str(e)[:600],''
     with db() as c:
