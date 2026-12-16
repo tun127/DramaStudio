@@ -401,6 +401,7 @@ function jobCard(j,i){
  if(j.kind==='comic'&&r)html+=button('打开漫剧项目',"openProject('"+r.project+"',3)",'primary')
  if(r&&j.kind==='script')html+=button('采用此稿与资产','useScript('+i+')')
  const movie=r&&['video','wan','probe'].includes(j.kind)
+ if(j.subtitles)html+='<a download="DramaStudio-'+j.id.slice(0,8)+'.srt" href="/media/'+j.id+'.srt">字幕 SRT</a>'
  if(movie)html+='<a download="DramaStudio-'+j.kind+'-'+j.id.slice(0,8)+'.mp4" href="/media/'+r+'">下载 MP4</a>'
  html+='</div>'
  if(j.kind==='comic'&&j.state==='running')html+='<p>本机模型正在编写分镜旁白，完成后将自动出图、配音和导出。</p>'

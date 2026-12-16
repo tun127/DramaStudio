@@ -340,6 +340,7 @@ def job_details(j):
 def jobs(key:str):
     with db() as c:
         return [{**dict(j),'args':job_details(j),
+                'subtitles':j['kind']=='video' and j['state']=='done' and (MEDIA/(j['id']+'.srt')).is_file(),
                 'result':json.loads(j['result']) if j['result'] else None} for j in c.execute("""
                     select jobs.*,t.started,t.finished from jobs left join job_times t on t.job=jobs.id
                     where jobs.project=? order by jobs.rowid desc""",(key,))]
