@@ -123,11 +123,16 @@ const modes={quick:'快速运镜',highlight:'首镜动态',full:'全镜动态'}
 function modeOptions(selected){
  return Object.entries(modes).map(([k,v])=>'<option value="'+k+'" '+(k===selected?'selected':'')+'>'+v+'</option>').join('')
 }
+function musicChoices(selected){
+ const names={off:'无配乐',tide:'远航 · 明亮',dusk:'暮色 · 舒缓',drift:'暗流 · 悬疑'}
+ return Object.entries(names).map(([k,v])=>'<option value="'+k+'" '+(selected===k?'selected':'')+'>'+v+'</option>').join('')
+}
 function comicControls(){
  return '<section class="comic"><div class="comic-head"><h2>一键生成漫剧</h2><small>中文旁白 · 竖屏 MP4</small></div>'+
  '<div class="comic-options"><label>漫画风格<select id="comicStyle"><option value="color">彩色条漫</option><option value="ink">国风水墨</option><option value="anime">日系动画</option></select></label>'+
  '<label>篇幅<select id="panelCount" onchange="describeMode()"><option value="4">4 镜短篇</option><option value="8">8 镜故事</option><option value="12">12 镜长篇</option></select></label>'+
- '<label>制作模式<select id="comicMode" onchange="describeMode()">'+modeOptions('quick')+'</select></label></div>'+
+ '<label>制作模式<select id="comicMode" onchange="describeMode()">'+modeOptions('quick')+'</select></label>'+
+ '<label>背景配乐<select id="scoreChoice">'+musicChoices('tide')+'</select></label></div>'+
  '<p id="modeHint">4 张漫画图缓慢推拉，无需视频模型。自动创建独立项目。</p>'+
  button(icon(paths[3])+'一键生成漫剧','launchComic()','primary',launching)+
  '<small>自动拆镜、出图、配音、字幕与合成</small></section>'
@@ -148,14 +153,14 @@ async function launchComic(){
  if(!p.model&&$('writer').value){p.model=$('writer').value;mark()}
  if(!health.models.includes(p.model))return toast('请先选择在线的本机编剧模型')
  if(!health.comfy||!health.video)return toast('请启动 ComfyUI 并检查视频编码环境，然后重新检测')
- const panelCount=Number($('panelCount').value)
+ const panelCount=Number($('panelCount').value),music=$('scoreChoice').value
  if(Array.from(p.text.trim()).length>panelCount*375)return toast('请增加镜头数或精简故事')
  const source=p.id,mode=$('comicMode').value,style=$('comicStyle').value
  launching=true
  try{
   await save()
   if(p.id!==source)return
-  const count=await api('jobs/'+source,{rev:p.rev,kind:'comic',mode,style,count:panelCount})
+  const count=await api('jobs/'+source,{rev:p.rev,kind:'comic',mode,style,count:panelCount,music})
   if(!count)return toast('编剧任务已在队列中')
   following=source
   if(p.id===source){filterJobs('all');await poll()}
@@ -229,6 +234,9 @@ function board(){
    s.file?'<img alt="镜头 '+num(pos)+' 预览" src="/media/'+s.file+'">':'<div class="empty">'+icon('M3 4h18v16H3z M3 17l6-6 4 4 3-3 5 5 M15 8h1')+'<p>等待生成关键帧</p>'+button('导入图片',"$('pic').click()",'',lock)+'</div>'
  const versions=s.files.map((x,n)=>'<button aria-label="使用图片版本 '+(n+1)+'" class="'+(x===s.file?'on':'')+'" onclick="choose('+n+')" '+(lock?'disabled':'')+'><img alt="" src="/media/'+x+'"></button>').join('')
  return '<div class="board-head"><div><h1>'+esc(p.name)+'</h1><small>'+stats+'</small></div><div class="actions">'+actions+'</div></div>'+
+ '<details class="soundtrack"><summary>背景配乐 · '+({tide:'远航',dusk:'暮色',drift:'暗流'}[p.music]||'关闭')+'</summary><div class="row">'+
+ '<label class="field">乐曲<select onchange="p.music=this.value;mark();this.closest(&quot;details&quot;).querySelector(&quot;summary&quot;).textContent=this.selectedOptions[0].textContent">'+musicChoices(p.music||'off')+'</select></label>'+
+ '<label class="field">配乐音量 <output>'+(p.musicLevel??28)+'</output>%<input type="range" min="0" max="100" value="'+(p.musicLevel??28)+'" oninput="p.musicLevel=Number(this.value);this.previousElementSibling.textContent=this.value;mark()"></label></div><p>旁白出现时自动压低配乐。调整后点击「导出整集」即可重新混音。</p></details>'+
  '<div class="reel"><div class="strip">'+strip+button('＋ 新镜头','addShot()')+'</div>'+
  '<div class="jump"><label>镜头<select aria-label="跳转镜头" onchange="selectShot(Number(this.value))">'+p.shots.map((x,i)=>'<option value="'+i+'" '+(i===pos?'selected':'')+'>'+num(i)+' / '+count+'</option>').join('')+'</select></label>'+
  button('‹','selectShot(pos-1)','mini',!pos)+button('›','selectShot(pos+1)','mini',pos===count-1)+'</div></div>'+
@@ -267,7 +275,7 @@ async function startBatch(mode){
  const project=p.id
  const revision=JSON.stringify(p.shots)
  const hint=episode
-  ? '按当前分镜补 '+missing+' 张图、生成 '+videos+' 段视频，自动导出 '+totalSeconds()+' 秒整集。'+(p.voice?'配音长于镜头时自动延长。':'无声。')+'锁定镜头保持原样，已有片段直接复用。'+(videos?'每段动态约 2 秒，余下时间定格。':'')
+  ? '按当前分镜补 '+missing+' 张图、生成 '+videos+' 段视频，自动导出 '+totalSeconds()+' 秒整集。'+(p.voice?'配音长于镜头时自动延长。':p.music&&p.music!=='off'?'仅配乐。':'无声。')+'锁定镜头保持原样，已有片段直接复用。'+(videos?'每段动态约 2 秒，余下时间定格。':'')
   : '将串行生成 '+targets.length+' 个片段，每段约 2 秒。完成后自动采用，跳过已锁定、无图和已采用片段的镜头。'
  if(!await ask(episode?'一键生成整集':'批量图生视频',hint+' 多镜头可能耗时较长，可在任务页停止排队。','开始生成'))return
  if(project!==p.id||JSON.stringify(p.shots)!==revision)return toast('分镜已更新，请重新确认')
@@ -385,7 +393,7 @@ function history(){
 }
 function jobCard(j,i){
  const no=p.shots.findIndex(s=>s.id===j.shot),r=j.result
- const title={comic:'漫剧编排',script:'剧本与分镜',image:'关键帧',video:j.args?.batch?'自动合成整集':'整集样片',probe:'静帧自检',wan:'单镜视频 · 2.04 秒'}[j.kind]+(j.args?.voice?' · 中文配音':'')
+ const title={comic:'漫剧编排',script:'剧本与分镜',image:'关键帧',video:j.args?.batch?'自动合成整集':'整集样片',probe:'静帧自检',wan:'单镜视频 · 2.04 秒'}[j.kind]+(j.args?.voice?' · 中文配音':'')+(j.args?.music&&j.args.music!=='off'?' · 配乐':'')
  const state={done:'已完成',failed:'失败',queued:'等待中',paused:'已暂停',running:'运行中',cancelled:'已取消'}[j.state]
  const timing=j.started&&j.state==='running'?'<small data-started="'+j.started+'"></small>':
   j.started&&j.finished&&['done','failed'].includes(j.state)?'<small>耗时 '+clockText(j.finished-j.started)+'</small>':''
@@ -472,7 +480,7 @@ async function detect(){
  health=await api('status')
  const status=(name,on)=>'<div class="service">'+name+'<span class="'+(on?'online':'offline')+'">'+(on?'在线':'离线')+'</span></div>'
  $('health').innerHTML=status('ComfyUI',health.comfy)+status('Ollama',health.models.length)+'<div>可用显存　'+(health.free?(health.free/1024).toFixed(1)+' GB':'未知')+'</div>'
- if(tab===0&&p&&!document.activeElement.dataset.path){const mode=$('comicMode').value,style=$('comicStyle').value,length=$('panelCount').value;show();$('panelCount').value=length;$('comicMode').value=mode;$('comicStyle').value=style;describeMode()}
+ if(tab===0&&p&&!document.activeElement.dataset.path){const mode=$('comicMode').value,style=$('comicStyle').value,length=$('panelCount').value,music=$('scoreChoice').value;show();$('scoreChoice').value=music;$('panelCount').value=length;$('comicMode').value=mode;$('comicStyle').value=style;describeMode()}
 }
 $('queue').disabled=true
 $('new').onclick=()=>create()

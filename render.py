@@ -32,25 +32,28 @@ def timeline(folder,shot,pan=False,index=0):
     for _ in range(remaining):
         yield last.copy()
 
-def render(folder,name,shots,voice=False,pan=False):
+def render(folder,name,shots,voice=False,pan=False,music='off',level=28):
     font=ImageFont.truetype('C:/Windows/Fonts/msyh.ttc',36)
     lines=[segment(s.get('line',''),font) for s in shots]
     plan=[]
     start_frame=0
-    if voice:
-        from narration import narrate, RATE
+    with_audio=voice or music!='off'
+    if with_audio:
+        from score import RATE,score,mix
         import numpy as np
         from fractions import Fraction
+        cursor=0
+    if voice:
+        from narration import narrate
         speech=narrate([{'line':cue} for group in lines for cue in group])
         if not any(lines): raise ValueError('请至少为一个镜头填写旁白')
-        cursor=0
     temp=folder/(name+'.part')
     with av.open(str(temp),'w',format='mp4',options={'movflags':'+faststart'}) as container:
         stream=container.add_stream('libx264',rate=24)
         stream.width,stream.height=720,1280
         stream.pix_fmt='yuv420p'
         stream.options={'crf':'18','preset':'veryfast'}
-        if voice:
+        if with_audio:
             audio=container.add_stream('aac',rate=RATE)
             audio.layout='mono'
         for index,shot in enumerate(shots):
@@ -65,6 +68,9 @@ def render(folder,name,shots,voice=False,pan=False):
                 for piece in parts:
                     sound[start:start+len(piece)]=piece
                     start+=len(piece)
+            if music!='off':
+                bed=score(music,cursor,shot['duration']*RATE)*(level/50)
+                sound=mix(sound if voice else None,bed,cursor,index==len(shots)-1)
             cues=schedule(lines[index],shot['duration']*24,parts)
             plan.extend((start_frame+a,start_frame+b,line) for a,b,line in cues)
             start_frame+=shot['duration']*24
@@ -72,7 +78,7 @@ def render(folder,name,shots,voice=False,pan=False):
             active=next(cues,None)
             overlay=None
             for i,im in enumerate(timeline(folder,shot,pan,index)):
-                if voice:
+                if with_audio:
                     size=RATE//24
                     chunk=sound[i*size:(i+1)*size]
                     af=av.AudioFrame.from_ndarray(chunk.reshape(1,-1),format='flt',layout='mono')
@@ -89,11 +95,13 @@ def render(folder,name,shots,voice=False,pan=False):
                         overlay=None
                 frame=av.VideoFrame.from_image(im)
                 for packet in stream.encode(frame): container.mux(packet)
-        if voice:
+        if with_audio:
             for packet in audio.encode(): container.mux(packet)
         for packet in stream.encode(): container.mux(packet)
     write_srt((folder/name).with_suffix('.srt'),plan)
     temp.replace(folder/name)
 if __name__=='__main__':
-    render(Path(sys.argv[1]),sys.argv[2],json.loads(sys.stdin.buffer.read()),'--voice' in sys.argv,'--pan' in sys.argv)
+    music=sys.argv[sys.argv.index('--music')+1] if '--music' in sys.argv else 'off'
+    level=int(sys.argv[sys.argv.index('--level')+1]) if '--level' in sys.argv else 28
+    render(Path(sys.argv[1]),sys.argv[2],json.loads(sys.stdin.buffer.read()),'--voice' in sys.argv,'--pan' in sys.argv,music,level)
 

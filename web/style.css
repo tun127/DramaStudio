@@ -166,3 +166,8 @@ progress::-webkit-progress-bar{background:#353b44;border-radius:6px}progress::-w
  main[data-tab="0"] [data-path=script]{height:290px}
  .comic{margin-top:12px;padding:13px}
 }
+
+.soundtrack{margin-top:6px}.soundtrack[open]{padding:10px 16px;border-radius:10px;background:var(--surface)}
+.soundtrack input[type=range]{padding:0;accent-color:var(--accent)}
+.comic-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}
+.comic-options label{min-width:0}

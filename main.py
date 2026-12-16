@@ -54,6 +54,13 @@ def image(data,key):
         ImageOps.exif_transpose(im).convert('RGB').save(MEDIA/(key+'.png'))
     return key+'.png'
 
+def mix_settings(p):
+    music=p.get('music','off')
+    level=p.get('musicLevel',28)
+    if music not in ('off','tide','dusk','drift') or type(level) is not int or not 0<=level<=100:
+        raise HTTPException(400,'配乐或音量无效')
+    return dict(music=music,musicLevel=level)
+
 def execute(j):
     args=json.loads(j['args'])
     key=j['id']
@@ -71,6 +78,7 @@ def execute(j):
             with db() as c: c.execute('update jobs set external=? where id=?',(ext,key))
         return image(ai.draw(args,key,j['external'],record),key)
     pan=isinstance(args,dict) and args.get("pan")
+    mix=mix_settings(args) if isinstance(args,dict) else mix_settings({})
     voice=isinstance(args,dict) and args.get("voice")
     if isinstance(args,dict):
         args=args['shots']
@@ -82,7 +90,7 @@ def execute(j):
                 except HTTPException as exc:
                     raise RuntimeError(f'镜头 {i} 片段未完成，请检查任务后重新生成整集') from exc
     out=key+'.mp4'
-    p=subprocess.run([VIDEO,str(ROOT/'render.py'),str(MEDIA),out]+(["--voice"] if voice else [])+(['--pan'] if pan else []),input=dump(args).encode(),
+    p=subprocess.run([VIDEO,str(ROOT/'render.py'),str(MEDIA),out,'--music',mix['music'],'--level',str(mix['musicLevel'])]+(["--voice"] if voice else [])+(['--pan'] if pan else []),input=dump(args).encode(),
                      capture_output=True,timeout=1800,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
     if p.returncode: raise RuntimeError(p.stderr.decode(errors='replace')[-550:])
     return out
@@ -99,7 +107,7 @@ def step():
                 args=json.loads(j['args'])
                 child=uid()
                 project=dict(output,name=args['name'],text=args['text'],model=args['model'],
-                             voice=True,comicMode=args['mode'],id=child)
+                             voice=True,comicMode=args['mode'],id=child,**mix_settings(args))
                 c.execute('insert into projects values(?,1,?,?)',(child,dump(project),time.time()))
                 queue_batch(c,project,args['mode'])
                 c.execute("update jobs set state='done',result=?,error='' where id=?",
@@ -236,7 +244,7 @@ def queue_batch(c,p,mode):
     for s in targets:
         s['clip']=enqueue_job('wan',s['id'],wan_args(s))+'.mp4'
     if episode and p['shots']:
-        enqueue_job('video','',dict(shots=p['shots'],voice=bool(p.get('voice')),pan=mode in ('quick','highlight')))
+        enqueue_job('video','',dict(shots=p['shots'],voice=bool(p.get('voice')),pan=mode in ('quick','highlight'),**mix_settings(p)))
     if not count: raise HTTPException(400,'没有已选图且待生成的未锁定镜头')
     return count
 
@@ -295,7 +303,7 @@ def enqueue(key:str,b:dict):
                 raise HTTPException(400,'请检查漫剧风格和生成模式')
             if c.execute("select 1 from jobs where state in ('queued','running')").fetchone():
                 raise HTTPException(409,'请等待现有队列结束后再生成漫剧')
-            tasks=[('',dict(model=p['model'],text=text,count=count,mode=b['mode'],style=b['style'],
+            tasks=[('',dict(model=p['model'],text=text,count=count,**mix_settings(b),mode=b['mode'],style=b['style'],
                             name=p['name'][:60]+time.strftime(' · 漫剧 %m%d-%H%M')))]
         elif kind=='script':
             if not p['model'] or not p['text'].strip(): raise HTTPException(400,'请填写故事并选择在线的本地模型')
@@ -319,7 +327,9 @@ def enqueue(key:str,b:dict):
                 if not re.fullmatch('[0-9a-f]{32}\\.png',s.get('file','')) or not (MEDIA/s['file']).is_file():
                     raise HTTPException(400,'请先为每个镜头选图或导入图片')
                 validate_shot(c,key,s)
-            if p['shots']: tasks=[('',dict(shots=p['shots'],voice=True,pan=p.get('comicMode') in ('quick','highlight')) if p.get('voice') else p['shots'])]
+            if p['shots']:
+                tasks=[('',dict(shots=p['shots'],voice=bool(p.get('voice')),
+                                pan=p.get('comicMode') in ('quick','highlight'),**mix_settings(p)))]
         else: raise HTTPException(400,'任务类型错误')
         if not tasks: raise HTTPException(400,'没有可处理的镜头，请检查锁定状态')
         count=0
@@ -333,7 +343,7 @@ def job_details(j):
     if j['kind'] in ('image','wan'): return json.loads(j['args'])
     if j['kind']=='video' and j['args'].startswith('{'):
         args=json.loads(j['args'])
-        return dict(batch=args.get('batch'),mode=args.get('mode'),voice=args.get('voice',False))
+        return dict(batch=args.get('batch'),mode=args.get('mode'),voice=args.get('voice',False),music=args.get('music','off'))
     return None
 
 @app.get('/api/jobs/{key}')
