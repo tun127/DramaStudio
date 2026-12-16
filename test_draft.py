@@ -17,4 +17,21 @@ class DraftTests(unittest.TestCase):
         self.assertEqual(result['shots'],shots)
         self.assertIn('56',result['warnings'][0])
 
+    def test_short_draft_retries_once(self):
+        shot=dict(scene='车站',cast=[],view='全景',prompt='雨',line='等车',duration=3)
+        def answer(shots):
+            data=dict(script='旅程',people=[],places=[],shots=shots)
+            return {'message':{'content':json.dumps(data)}}
+        for repeat in [True,False]:
+            beats={k:dict(shot,prompt='雨' if repeat else k) for k in ['开场','发展','转折','收尾']}
+            with patch.dict('os.environ',DRAMA_OWN_COMFY='0'),patch.object(engines,'call',side_effect=[answer([shot]*4),{'message':{'content':json.dumps(beats)}}]) as call:
+                args=dict(text='旅程',style='写实',model='test')
+                if repeat:
+                    with self.assertRaisesRegex(ValueError,'不足 4'):
+                        engines.write_script(args)
+                else:
+                    result=engines.write_script(args)
+                    self.assertEqual([s['prompt'] for s in result['shots']],list(beats))
+                self.assertEqual(call.call_count,2)
+
 if __name__=='__main__': unittest.main()

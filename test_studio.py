@@ -38,7 +38,7 @@ if '--gpu' in sys.argv:
     assert j['state']=='done',j
     print('GPU OK',j['external'])
 assert submit('script')
-m.ai.call=lambda *a,**kw:{'message':{'content':json.dumps(dict(script='第一场',people=[],places=[dict(name='公寓',look='暖灯')],shots=shots))}}
+m.ai.call=lambda *a,**kw:{'message':{'content':json.dumps(dict(script='第一场',people=[],places=[dict(name='公寓',look='暖灯')],shots=[dict(shots[0],prompt=str(i)) for i in range(4)]))}}
 m.step()
 assert get(url)[0]['state']=='done',get(url)[0]
 print('PASS storage, conflict, queue, cancel/retry, H264, simulated Ollama')

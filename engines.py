@@ -64,7 +64,34 @@ def write_script(p):
              'format':schema,'keep_alive':0,'options':{'num_ctx':6144,'temperature':0.45}}
     answer=call(OLLAMA+'/api/chat',payload,900)['message']['content']
     obj=Script.model_validate_json(answer)
-    return prepare_draft(obj)
+    draft=prepare_draft(obj)
+    if 4<=len(draft['shots'])<=12:
+        return draft
+    return rewrite_draft(payload,obj)
+
+def rewrite_draft(payload,obj):
+    # Give a looping model explicit beats instead of another open-ended list.
+    beats=['开场','发展','转折','收尾']
+    fields=Shot.model_json_schema()
+    fields['properties']['cast']['maxItems']=6
+    schema={'type':'object','required':beats,'additionalProperties':False,
+            'properties':{k:fields for k in beats}}
+    instruction=('只重写四个分镜，按开场、发展、转折、收尾依次推进剧情。每镜的 prompt 用一句中文描述不同的画面与动作，'
+                 'view 写景别，line 写简短台词，duration 为秒数，cast 和 scene 分别使用给定的角色和场景名。')
+    context={'剧本':obj.script[:1400],'角色':[a.name for a in obj.people][:20],
+             '场景':[a.name for a in obj.places][:20]}
+    retry={**payload,'format':schema,'options':{**payload['options'],'temperature':0.7,'num_predict':1600},
+           'messages':[{'role':'user','content':instruction+json.dumps(context,ensure_ascii=False)}]}
+    try:
+        data=json.loads(call(OLLAMA+'/api/chat',retry,900)['message']['content'])
+        obj.shots=[Shot.model_validate(data[k]) for k in beats]
+    except (ValueError,KeyError,TypeError) as exc:
+        raise ValueError('模型未返回完整四镜，请切换编剧模型或使用按行拆镜。') from exc
+    draft=prepare_draft(obj)
+    if len(draft['shots'])!=4:
+        raise ValueError('模型重写后仍不足 4 个不同镜头。请切换编剧模型或使用按行拆镜。')
+    draft.setdefault('warnings',[]).append('首次分镜数量异常，已用同一模型重写为四镜。')
+    return draft
 
 def prepare_draft(obj):
     # Compare all shot fields so a new line or a different duration survives.
