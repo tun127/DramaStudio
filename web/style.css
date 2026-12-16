@@ -177,3 +177,4 @@ progress::-webkit-progress-bar{background:#353b44;border-radius:6px}progress::-w
 #versionList p{margin:5px 0}
 @media(max-width:1160px){header{gap:5px}header button{padding-inline:8px}}
 @media(max-width:400px){header button{font-size:12px;padding-inline:6px}#sync{max-width:80px}}
+#backupResult{overflow-wrap:anywhere}

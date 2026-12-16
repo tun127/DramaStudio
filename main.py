@@ -7,7 +7,7 @@ from uuid import uuid4
 from PIL import Image,ImageOps
 from io import BytesIO
 import engines as ai
-import wan,comic,versions
+import wan,comic,versions,library_backup
 import sqlite3,json,os,threading,time,subprocess,sys,re
 
 ROOT=Path(__file__).resolve().parent
@@ -96,8 +96,11 @@ def execute(j):
     if p.returncode: raise RuntimeError(p.stderr.decode(errors='replace')[-550:])
     return out
 
+# Serialize backup creation with task pickup without holding SQLite during file I/O.
+picking=threading.Lock()
+
 def step():
-    with db() as c:
+    with picking,db() as c:
         j=c.execute("select * from jobs where state='queued' order by rowid limit 1").fetchone()
         if not j: return False
         c.execute("update jobs set state='running' where id=?",(j['id'],))
@@ -148,6 +151,16 @@ async def local(request:Request,call_next):
         from fastapi.responses import Response
         return Response(status_code=403)
     return await call_next(request)
+
+@app.post('/api/library/backup')
+def backup_library():
+    if not picking.acquire(blocking=False):raise HTTPException(409,'备份或任务调度正在进行，请稍后重试')
+    try:
+        return library_backup.backup(DATA)
+    except (OSError,ValueError,sqlite3.Error,library_backup.zipfile.BadZipFile) as exc:
+        raise HTTPException(400,'备份失败：'+str(exc)[:220]) from exc
+    finally:
+        picking.release()
 
 @app.get('/api/status')
 def status():

@@ -504,6 +504,16 @@ async function restoreVersion(rev,expected){
   toast('已恢复到 v'+rev+' 的内容')
  }catch(e){$('versionBox').close();throw e}
 }
+$('backupLibrary').onclick=async()=>{
+ if(!await ask('备份全部项目与媒体？','将全部项目、任务、图片、视频和字幕写入本机 backups 文件夹并校验。包含私人内容，请妥善保管。','开始备份'))return
+ $('backupLibrary').disabled=true
+ $('backupResult').textContent='正在创建数据库快照、复制媒体并校验文件…'
+ try{
+  const r=await api('library/backup',{})
+  $('backupResult').textContent='备份已校验 · '+r.projects+' 个项目 · '+r.media+' 个媒体文件 · '+(r.size/1048576).toFixed(1)+' MiB　'+r.path
+ }catch(e){$('backupResult').textContent=e.message}
+ finally{$('backupLibrary').disabled=false}
+}
 $('versions').onclick=listVersions
 $('dismissVersions').onclick=()=>$('versionBox').close()
 $('pinVersion').onclick=async()=>{

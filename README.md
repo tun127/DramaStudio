@@ -70,3 +70,14 @@ main.py 管理 SQLite、任务和接口。engines.py 管理本机模型调用和
 
 
 
+
+### 版本与离线备份
+
+在「版本」中可以手动保存节点、恢复旧稿。每个项目保留最近 50 个版本。点击「备份全部项目与媒体」会在数据目录旁的 backups 文件夹创建 ZIP，包含数据库快照和本地生成的图片、视频、字幕。请等当前任务结束，必要时先暂停队列。备份含私人内容，未加密，请自行保管。模型权重和运行环境需另行保存。
+
+在项目目录执行以下命令，将路径换成自己的可信备份。第一行核对清单和 SHA-256，第二行校验后恢复到全新目录，不会覆盖原目录。
+
+    python library_backup.py D:\DramaStudio\backups\example.zip
+    python library_backup.py D:\DramaStudio\backups\example.zip --restore-to D:\DramaStudio\recovered\data
+
+恢复后先检查内容，再停服并将 DRAMA_DATA 指向新目录启动。快照中的排队任务可能继续执行。
