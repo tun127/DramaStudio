@@ -1,5 +1,5 @@
 """Generate a bounded comic storyboard using a local Ollama model."""
-import json, math
+import json, math, re, unicodedata
 from uuid import uuid4
 import engines as ai
 from pydantic import BaseModel, Field
@@ -24,36 +24,77 @@ def storyboard(p):
     import os
     if os.getenv('DRAMA_OWN_COMFY')=='1':
         ai.call(ai.COMFY+'/free',{'unload_models':True,'free_memory':True})
-    schema=dict(type='object',additionalProperties=False,required=['anchor',*BEATS],
-        properties={'anchor':dict(type='string',minLength=2,maxLength=90),**{b:Panel.model_json_schema() for b in BEATS}})
-    prompt=('用简体中文将故事改为四格连续短剧。anchor 写主角或核心物件不变的颜色、外观和服饰。'
-        '依次填写开场、发现、转折、结局四镜，每镜推进剧情。scene 为具体地点。picture 写本镜独有的动作与构图，'
-        '不要重复。narration 是可直接朗读的中文旁白，每句约十二个字，不加人物标签。motion 描述画面微小动作。'
-        '结局必须完整。故事如下：'+p['text'])
+    count=p.get('count',4)
+    sections=split_story(p['text'], count//4)
+    panels=[]
+    anchor=''
+    for i,excerpt in enumerate(sections):
+        segment,anchor=write_part(p,excerpt,panels,anchor,i,len(sections))
+        panels.extend(segment)
+    return assemble(p,panels,anchor)
+
+def split_story(text,n):
+    """Balance contiguous excerpts while preferring sentence boundaries."""
+    if n==1: return [text]
+    boundaries=[m.end() for m in re.finditer(r'[。！？!?；;\n]+',text)]
+    cuts=[0]
+    for i in range(1,n):
+        target=round(i*len(text)/n)
+        radius=len(text)/(3*n)
+        options=[b for b in boundaries if abs(b-target)<=radius]
+        cuts.append(min(options,key=lambda b:abs(b-target),default=target))
+    cuts.append(len(text))
+    return [text[a:b] for a,b in zip(cuts,cuts[1:])]
+
+def signature(text):
+    return re.sub(r'[\W_]+','',unicodedata.normalize('NFKC',text).casefold())
+
+def write_part(p,excerpt,prior,anchor,index,total):
+    last=index+1==total
+    beats=BEATS if total==1 else (['承接','行动','转折','结局'] if last else
+             ['开场' if not index else '承接','发现','行动','悬念'])
+    props={b:Panel.model_json_schema() for b in beats}
+    if not anchor:
+        props={'anchor':dict(type='string',minLength=2,maxLength=90),**props}
+    schema=dict(type='object',additionalProperties=False,required=list(props),properties=props)
+    prompt=(f'用简体中文将故事改编为{total*4}镜连续漫画短剧，当前只写第{index+1}/{total}段四镜。'
+        '每一镜推进剧情。scene 写具体地点，picture 写独立可画的动作、光线和构图。'
+        'narration 是可直接朗读的中文旁白，约十二个字，不加标签。motion 描述微小动作。'
+        '四幅画面及四句旁白都必须不同，不得重复前文。'
+        +('完成故事的结局。' if last else '末镜留下悬念，不要提前结束故事。')
+        +('保持核心主体外观：'+anchor if anchor else 'anchor 用简短词组写主角或核心物件不变的外观、配色和服饰。'))
+    if prior:
+        prompt+='前文旁白：'+' / '.join(x.narration for x in prior)
+    if len(p['text'])<=1500 and total>1:
+        prompt+='全篇参考：'+p['text']
+    prompt+='当前段落：'+excerpt
     for attempt in range(2):
         payload=dict(model=p['model'],messages=[dict(role='user',content=prompt)],format=schema,
                      options=dict(num_ctx=6144,num_predict=1800,temperature=.45+attempt*.2),stream=False,keep_alive=0)
         answer=ai.call(ai.OLLAMA+'/api/chat',payload,600)['message']['content']
         try:
             data=json.loads(answer)
-            panels=[Panel.model_validate(data[b]) for b in BEATS]
-            anchor=data['anchor'].strip()
-            if not anchor or any(not x.narration.strip() or not x.picture.strip() for x in panels):
-                raise ValueError()
-            if len({x.picture.strip() for x in panels})==4 and len({x.narration.strip() for x in panels})==4:
-                return assemble(p,panels,anchor)
+            panels=[Panel.model_validate(data[b]) for b in beats]
+            candidate=anchor or data['anchor'].strip()
+            if not signature(candidate) or len(candidate)>90: raise ValueError()
+            for panel in panels:
+                if not all(signature(v) for v in panel.model_dump().values()): raise ValueError()
+            combined=prior+panels
+            if all(len({signature(getattr(x,k)) for x in combined})==len(combined)
+                   for k in ('picture','narration')):
+                return panels,candidate
         except (ValueError,KeyError,TypeError,AttributeError):
             pass
-        prompt+=' 请重写四个不同的画面和四句不同的中文旁白。'
-    raise RuntimeError('编剧模型未给出四组不同画面与旁白，请简化故事或更换模型。')
+        prompt+=' 上次返回有空白或重复。请重写本段，严格使用四句不同的旁白和四个不同画面。'
+    raise RuntimeError(f'第 {index+1} 段分镜不完整或重复，请调整该段故事或更换模型。')
 
 def assemble(p,panels,anchor):
     shots=[]
     seed=uuid4().int%2000000000
     for i,x in enumerate(panels):
-        shots.append(dict(id=uuid4().hex,view=VIEWS[i],scene=x.scene.strip(),cast=[],
+        shots.append(dict(id=uuid4().hex,view=VIEWS[i%4],scene=x.scene.strip(),cast=[],
             prompt=anchor+'，'+x.picture.strip()+'，竖幅单幅画面，无文字，无水印',
             motion=x.motion.strip(),line=x.narration.strip(),duration=min(15,max(3,math.ceil(len(x.narration)/5))),
             seed=seed,file='',files=[],locked=False))
     return dict(shots=shots,places=[dict(name=n,look='') for n in dict.fromkeys(s['scene'] for s in shots)],
-        people=[],script='\n'.join(s['line'] for s in shots),style=STYLES[p['style']])
+        anchor=anchor,people=[],script='\n'.join(s['line'] for s in shots),style=STYLES[p['style']])

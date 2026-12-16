@@ -75,6 +75,7 @@ $('main').oninput=e=>{
  const keys=path.split('.'),key=keys.pop(),obj=keys.reduce((v,k)=>v[k],p)
  obj[key]=key==='cast'?e.target.value.split(/[,，、]/).map(v=>v.trim()).filter(Boolean):['duration','seed'].includes(key)?Number(e.target.value):e.target.value
  mark()
+ if(key==='text'&&$('storyLength'))updateLength()
  if(key==='duration'&&$('totalSeconds')){
   $('totalSeconds').textContent=totalSeconds()
   $('duration'+pos).textContent=obj[key]||0
@@ -109,6 +110,7 @@ function show(t=tab){
    }
   }
  }
+ if(tab===0)describeMode()
  if(switched)window.scrollTo(0,0)
  if(tab===1){
   const strip=document.querySelector('.strip'),thumb=strip.querySelector('.on')
@@ -121,15 +123,23 @@ function modeOptions(selected){
  return Object.entries(modes).map(([k,v])=>'<option value="'+k+'" '+(k===selected?'selected':'')+'>'+v+'</option>').join('')
 }
 function comicControls(){
- return '<section class="comic"><div class="comic-head"><h2>一键生成漫剧</h2><small>四镜短篇 · 中文旁白 · 竖屏 MP4</small></div>'+
+ return '<section class="comic"><div class="comic-head"><h2>一键生成漫剧</h2><small>中文旁白 · 竖屏 MP4</small></div>'+
  '<div class="comic-options"><label>漫画风格<select id="comicStyle"><option value="color">彩色条漫</option><option value="ink">国风水墨</option><option value="anime">日系动画</option></select></label>'+
+ '<label>篇幅<select id="panelCount" onchange="describeMode()"><option value="4">4 镜短篇</option><option value="8">8 镜故事</option><option value="12">12 镜长篇</option></select></label>'+
  '<label>制作模式<select id="comicMode" onchange="describeMode()">'+modeOptions('quick')+'</select></label></div>'+
- '<p id="modeHint">四张漫画图缓慢推拉，无需视频模型。自动创建独立项目。</p>'+
+ '<p id="modeHint">4 张漫画图缓慢推拉，无需视频模型。自动创建独立项目。</p>'+
  button(icon(paths[3])+'一键生成漫剧','launchComic()','primary',launching)+
  '<small>自动拆镜、出图、配音、字幕与合成</small></section>'
 }
 function describeMode(){
- $('modeHint').textContent={quick:'四张漫画图缓慢推拉，无需视频模型。',highlight:'第一镜用 Wan 生成约 2 秒动态画面，其余三镜使用推拉运镜。',full:'逐镜调用 Wan，耗时较长。每镜约 2 秒动态，剩余时长保持尾帧。'}[$('comicMode').value]+'自动创建独立项目。'
+ const count=Number($('panelCount').value)
+ $('modeHint').textContent={quick:count+' 张漫画图缓慢推拉，无需视频模型。',highlight:'首镜用 Wan 生成约 2 秒动态画面，余下 '+(count-1)+' 镜使用推拉运镜。',full:'生成 '+count+' 段 Wan 视频，每镜约 2 秒动态，余下时间定格。耗时较长。'}[$('comicMode').value]+'自动创建独立项目。'
+ updateLength()
+}
+function updateLength(){
+ const size=Array.from(p.text.trim()).length,max=Number($('panelCount').value)*375
+ $('storyLength').textContent=size+' / '+max+' 字'+(size>max?' · 请增加镜头或精简故事':'')
+ $('storyLength').classList.toggle('error',size>max)
 }
 async function launchComic(){
  if(launching)return
@@ -137,12 +147,14 @@ async function launchComic(){
  if(!p.model&&$('writer').value){p.model=$('writer').value;mark()}
  if(!health.models.includes(p.model))return toast('请先选择在线的本机编剧模型')
  if(!health.comfy||!health.video)return toast('请启动 ComfyUI 并检查视频编码环境，然后重新检测')
+ const panelCount=Number($('panelCount').value)
+ if(Array.from(p.text.trim()).length>panelCount*375)return toast('请增加镜头数或精简故事')
  const source=p.id,mode=$('comicMode').value,style=$('comicStyle').value
  launching=true
  try{
   await save()
   if(p.id!==source)return
-  const count=await api('jobs/'+source,{rev:p.rev,kind:'comic',mode,style})
+  const count=await api('jobs/'+source,{rev:p.rev,kind:'comic',mode,style,count:panelCount})
   if(!count)return toast('编剧任务已在队列中')
   following=source
   if(p.id===source){filterJobs('all');await poll()}
@@ -164,7 +176,7 @@ function comicProgress(){
 
 function story(){
  const selected=p.model||health.models.find(m=>m.startsWith('qwen2.5:'))||health.models[0]||''
- return '<h1>剧本创作</h1><div class="cols"><section class="panel"><h2>故事与风格</h2>'+field('项目名称','name',p.name)+field('手动创作风格 · 漫剧使用下方预设','style',p.style)+field('故事或创意 · 建议 1500 字以内','text',p.text,5)+
+ return '<h1>剧本创作</h1><div class="cols"><section class="panel"><h2>故事与风格</h2>'+field('项目名称','name',p.name)+field('手动创作风格 · 漫剧使用下方预设','style',p.style)+field('故事或创意　<small id="storyLength"></small>','text',p.text,5)+
  '<label class="field">本机编剧模型 · Ollama<select id="writer" onchange="p.model=this.value;mark()"><option value="">选择模型</option>'+health.models.map(m=>'<option '+(selected===m?'selected':'')+'>'+esc(m)+'</option>').join('')+'</select></label>'+
  comicControls()+'</section><section class="panel"><h2>手动创作</h2><p>沿用左侧故事和画面风格，先审稿再制作。</p>'+button('AI 改编并拆镜',"run('script')",'',!health.models.length)+'<p>新稿保存在任务页，确认采用后更新分镜。</p><hr>'+'<h2>分场剧本</h2>'+field('每行一个镜头，单行按句号拆分','script',p.script,15)+button('按行拆镜','splitLines()')+' '+button('查看分镜','show(1)')+'</section></div>'
 }
@@ -405,7 +417,7 @@ async function detect(){
  health=await api('status')
  const status=(name,on)=>'<div class="service">'+name+'<span class="'+(on?'online':'offline')+'">'+(on?'在线':'离线')+'</span></div>'
  $('health').innerHTML=status('ComfyUI',health.comfy)+status('Ollama',health.models.length)+'<div>可用显存　'+(health.free?(health.free/1024).toFixed(1)+' GB':'未知')+'</div>'
- if(tab===0&&p&&!document.activeElement.dataset.path){const mode=$('comicMode').value,style=$('comicStyle').value;show();$('comicMode').value=mode;$('comicStyle').value=style;describeMode()}
+ if(tab===0&&p&&!document.activeElement.dataset.path){const mode=$('comicMode').value,style=$('comicStyle').value,length=$('panelCount').value;show();$('panelCount').value=length;$('comicMode').value=mode;$('comicStyle').value=style;describeMode()}
 }
 $('queue').disabled=true
 $('new').onclick=()=>create()

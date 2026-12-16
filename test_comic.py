@@ -28,6 +28,17 @@ class ComicTest(unittest.TestCase):
             self.assertTrue(jobs[-1]['args']['voice'])
             self.assertEqual(self.client.get('/api/projects/'+self.p['id']).json(),self.p)
             self.client.post('/api/batches/'+key+'/'+jobs[0]['args']['batch']+'/cancel')
+    def test_input_limits(self):
+        req=dict(rev=1,kind='comic',style='color',mode='quick')
+        for count in (0,5,24,True,'12'):
+            self.assertEqual(self.client.post(self.url,json=dict(req,count=count)).status_code,400)
+        with m.db() as c:
+            c.execute('update projects set body=? where id=?',(m.dump(dict(self.p,text='雨'*1501)),self.p['id']))
+        self.assertEqual(self.client.post(self.url,json=req).status_code,400)
+        self.assertEqual(self.client.post(self.url,json=dict(req,count=8)).json(),1)
+        job=self.client.get(self.url).json()[0]
+        self.client.post('/api/change/'+job['id'],json=dict(action='cancel'))
+
     def test_failure(self):
         self.assertEqual(self.submit('bad').status_code,400)
         self.submit('quick')

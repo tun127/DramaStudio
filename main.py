@@ -242,12 +242,15 @@ def enqueue(key:str,b:dict):
         if kind=='comic':
             text=p.get('text','').strip()
             if not text or not p.get('model'): raise HTTPException(400,'请填写故事并选择本机编剧模型')
-            if len(text)>1500: raise HTTPException(400,'四镜漫剧请控制在 1500 字以内')
+            count=b.get('count',4)
+            if type(count) is not int or count not in (4,8,12): raise HTTPException(400,'请选择 4、8 或 12 镜')
+            if len(text)>count*375: raise HTTPException(400,f'{count} 镜最多支持 {count*375} 字，请增加镜头或精简故事')
+            if len(text)<count//4: raise HTTPException(400,'请补充故事情节')
             if b.get('style') not in comic.STYLES or b.get('mode') not in ('quick','highlight','full'):
                 raise HTTPException(400,'请检查漫剧风格和生成模式')
             if c.execute("select 1 from jobs where state in ('queued','running')").fetchone():
                 raise HTTPException(409,'请等待现有队列结束后再生成漫剧')
-            tasks=[('',dict(model=p['model'],text=text,mode=b['mode'],style=b['style'],
+            tasks=[('',dict(model=p['model'],text=text,count=count,mode=b['mode'],style=b['style'],
                             name=p['name'][:60]+time.strftime(' · 漫剧 %m%d-%H%M')))]
         elif kind=='script':
             if not p['model'] or not p['text'].strip(): raise HTTPException(400,'请填写故事并选择在线的本地模型')
