@@ -56,6 +56,7 @@ def execute(j):
         def record(ext):
             with db() as c: c.execute('update jobs set external=? where id=?',(ext,key))
         return image(ai.draw(args,key,j['external'],record),key)
+    voice=isinstance(args,dict) and args.get("voice")
     if isinstance(args,dict):
         args=args['shots']
         with db() as c:
@@ -66,7 +67,7 @@ def execute(j):
                 except HTTPException as exc:
                     raise RuntimeError(f'镜头 {i} 片段未完成，请检查任务后重新生成整集') from exc
     out=key+'.mp4'
-    p=subprocess.run([VIDEO,str(ROOT/'render.py'),str(MEDIA),out],input=dump(args).encode(),
+    p=subprocess.run([VIDEO,str(ROOT/'render.py'),str(MEDIA),out]+(["--voice"] if voice else []),input=dump(args).encode(),
                      capture_output=True,timeout=1800,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
     if p.returncode: raise RuntimeError(p.stderr.decode(errors='replace')[-550:])
     return out
@@ -203,7 +204,7 @@ def queue_batch(c,p,mode):
     for s in targets:
         s['clip']=enqueue_job('wan',s['id'],wan_args(s))+'.mp4'
     if episode and p['shots']:
-        enqueue_job('video','',dict(shots=p['shots']))
+        enqueue_job('video','',dict(shots=p['shots'],voice=bool(p.get('voice'))))
     if not count: raise HTTPException(400,'没有已选图且待生成的未锁定镜头')
     return count
 
@@ -243,7 +244,7 @@ def enqueue(key:str,b:dict):
                 if not re.fullmatch('[0-9a-f]{32}\\.png',s.get('file','')) or not (MEDIA/s['file']).is_file():
                     raise HTTPException(400,'请先为每个镜头选图或导入图片')
                 validate_shot(c,key,s)
-            if p['shots']: tasks=[('',p['shots'])]
+            if p['shots']: tasks=[('',dict(shots=p['shots'],voice=True) if p.get('voice') else p['shots'])]
         else: raise HTTPException(400,'任务类型错误')
         if not tasks: raise HTTPException(400,'没有可处理的镜头，请检查锁定状态')
         count=0
@@ -257,7 +258,7 @@ def job_details(j):
     if j['kind'] in ('image','wan'): return json.loads(j['args'])
     if j['kind']=='video' and j['args'].startswith('{'):
         args=json.loads(j['args'])
-        return dict(batch=args['batch'],mode=args['mode'])
+        return dict(batch=args.get('batch'),mode=args.get('mode'),voice=args.get('voice',False))
     return None
 
 @app.get('/api/jobs/{key}')

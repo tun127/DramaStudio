@@ -157,7 +157,7 @@ function board(){
  const f=(label,k,n=0)=>field(label,'shots.'+pos+'.'+k,s[k],n,lock)
  const count=p.shots.length
  const stats=p.shots.filter(x=>x.file).length+' / '+count+' 已选图　·　'+p.shots.filter(x=>x.clip).length+' 动态　·　<span id="totalSeconds">'+totalSeconds()+'</span> 秒'
- const actions=button('批量补图',"run('image',true)")+button('批量图生视频',"startBatch('batch')")+
+ const actions='<label class="voice"><input type="checkbox" '+(p.voice?'checked':'')+' onchange="p.voice=this.checked;mark()">中文配音</label>'+button('批量补图',"run('image',true)")+button('批量图生视频',"startBatch('batch')")+
    button('导出整集',"run('video')")+button(icon('M5 4l14 8-14 8z')+'一键生成整集',"startBatch('episode')",'primary')
  const strip=p.shots.map((x,i)=>
   '<button class="thumb '+(i===pos?'on':'')+'" aria-pressed="'+(i===pos)+'" aria-label="镜头 '+num(i)+'" title="'+esc(x.prompt||'待填写')+'" onclick="selectShot('+i+')">'+
@@ -205,7 +205,7 @@ async function startBatch(mode){
  const project=p.id
  const revision=JSON.stringify(p.shots)
  const hint=episode
-  ? '按当前分镜补 '+missing+' 张图、生成 '+targets.length+' 段视频，自动导出 '+totalSeconds()+' 秒无声整集。锁定镜头保持原样，已有片段直接复用。每段动态约 2 秒，余下时间定格。'
+  ? '按当前分镜补 '+missing+' 张图、生成 '+targets.length+' 段视频，自动导出 '+totalSeconds()+' 秒整集。'+(p.voice?'配音长于镜头时自动延长。':'无声。')+'锁定镜头保持原样，已有片段直接复用。每段动态约 2 秒，余下时间定格。'
   : '将串行生成 '+targets.length+' 个片段，每段约 2 秒。完成后自动采用，跳过已锁定、无图和已采用片段的镜头。'
  if(!await ask(episode?'一键生成整集':'批量图生视频',hint+' 多镜头可能耗时较长，可在任务页停止排队。','开始生成'))return
  if(project!==p.id||JSON.stringify(p.shots)!==revision)return toast('分镜已更新，请重新确认')
@@ -265,13 +265,13 @@ function history(){
  const buttons=filters.map(([key,name,predicate])=>
   '<button aria-pressed="'+(key===filter)+'" onclick="filterJobs(this.dataset.filter)" data-filter="'+key+'">'+name+'<small>'+jobs.filter(predicate).length+'</small></button>').join('')
  const more=items.length>limit?button('显示更多 · 还剩 '+(items.length-limit)+' 项','limit+=12;show(3)','more'):''
- return '<div class="row task-title"><h1>任务与成片</h1><small>竖屏 720 × 1280　·　24 fps　·　字幕 / 无声</small></div>'+
+ return '<div class="row task-title"><h1>任务与成片</h1><small>竖屏 720 × 1280　·　24 fps　·　字幕 / 可选配音</small></div>'+
   batchStatus()+'<div class="filters" aria-label="任务筛选">'+buttons+'</div>'+
   (items.slice(0,limit).map(({j,i})=>jobCard(j,i)).join('')||'<div class="panel blank">'+(jobs.length?'此分类暂无任务。':'暂无任务，可先在分镜工作台生成图片。')+'</div>')+more
 }
 function jobCard(j,i){
  const no=p.shots.findIndex(s=>s.id===j.shot),r=j.result
- const title={script:'剧本与分镜',image:'关键帧',video:j.args?.batch?'自动合成整集':'整集样片',probe:'静帧自检',wan:'单镜视频 · 2.04 秒'}[j.kind]
+ const title={script:'剧本与分镜',image:'关键帧',video:j.args?.batch?'自动合成整集':'整集样片',probe:'静帧自检',wan:'单镜视频 · 2.04 秒'}[j.kind]+(j.args?.voice?' · 中文配音':'')
  const state={done:'已完成',failed:'失败',queued:'等待中',running:'运行中',cancelled:'已取消'}[j.state]
  const preview=r&&j.kind==='image'?'<a class="still" target="_blank" rel="noopener" href="/media/'+r+'"><img loading="lazy" alt="查看原图" src="/media/'+r+'"></a>':''
  const shotLink=no>=0?button('镜头 '+num(no),'selectShot('+no+')','mini link'):j.shot?'<small>历史镜头</small>':''

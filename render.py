@@ -20,7 +20,13 @@ def timeline(folder,shot):
     for _ in range(remaining):
         yield last.copy()
 
-def render(folder,name,shots):
+def render(folder,name,shots,voice=False):
+    if voice:
+        from narration import narrate, RATE
+        import numpy as np
+        from fractions import Fraction
+        speech=narrate(shots)
+        cursor=0
     temp=folder/(name+'.part')
     font=ImageFont.truetype('C:/Windows/Fonts/msyh.ttc',32)
     with av.open(str(temp),'w',format='mp4',options={'movflags':'+faststart'}) as container:
@@ -28,7 +34,18 @@ def render(folder,name,shots):
         stream.width,stream.height=720,1280
         stream.pix_fmt='yuv420p'
         stream.options={'crf':'18','preset':'veryfast'}
+        if voice:
+            audio=container.add_stream('aac',rate=RATE)
+            audio.layout='mono'
         for shot in shots:
+            if voice:
+                samples=next(speech)
+                # Align each line to its shot, leaving time to breathe.
+                seconds=max(shot['duration'],int(np.ceil(len(samples)/RATE+0.35)))
+                shot=dict(shot,duration=seconds)
+                sound=np.zeros(seconds*RATE,dtype='float32')
+                start=RATE//8
+                sound[start:start+len(samples)]=samples
             overlay=Image.new('RGBA',(720,1280))
             draw=ImageDraw.Draw(overlay)
             lines=['']
@@ -39,12 +56,23 @@ def render(folder,name,shots):
             if len(lines)>8: raise ValueError('Split long subtitles into shorter shots')
             for n,line in enumerate(reversed(lines)):
                 draw.text((360,1130-n*46),line,anchor='mm',font=font,fill='white',stroke_width=3,stroke_fill='black')
-            for im in timeline(folder,shot):
+            for i,im in enumerate(timeline(folder,shot)):
+                if voice:
+                    size=RATE//24
+                    chunk=sound[i*size:(i+1)*size]
+                    af=av.AudioFrame.from_ndarray(chunk.reshape(1,-1),format='flt',layout='mono')
+                    af.sample_rate=RATE
+                    af.time_base=Fraction(1,RATE)
+                    af.pts=cursor
+                    cursor+=len(chunk)
+                    for packet in audio.encode(af): container.mux(packet)
                 im.paste(overlay,mask=overlay)
                 frame=av.VideoFrame.from_image(im)
                 for packet in stream.encode(frame): container.mux(packet)
+        if voice:
+            for packet in audio.encode(): container.mux(packet)
         for packet in stream.encode(): container.mux(packet)
     temp.replace(folder/name)
 if __name__=='__main__':
-    render(Path(sys.argv[1]),sys.argv[2],json.loads(sys.stdin.buffer.read()))
+    render(Path(sys.argv[1]),sys.argv[2],json.loads(sys.stdin.buffer.read()),'--voice' in sys.argv)
 
