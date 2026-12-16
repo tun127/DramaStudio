@@ -58,6 +58,7 @@ def render(folder,name,shots,voice=False,pan=False,music='off',level=28,fit_moti
     font=ImageFont.truetype('C:/Windows/Fonts/msyh.ttc',36)
     lines=[segment(s.get('line',''),font) for s in shots]
     plan=[]
+    chapters=[]
     start_frame=0
     with_audio=voice or music!='off'
     if with_audio:
@@ -79,6 +80,7 @@ def render(folder,name,shots,voice=False,pan=False,music='off',level=28,fit_moti
             audio=container.add_stream('aac',rate=RATE)
             audio.layout='mono'
         for index,shot in enumerate(shots):
+            chapters.append(dict(start=start_frame/24,label=(shot.get('line') or shot.get('scene') or '')[:36]))
             parts=None
             if voice:
                 parts=[next(speech) for _ in lines[index]]
@@ -121,6 +123,7 @@ def render(folder,name,shots,voice=False,pan=False,music='off',level=28,fit_moti
             for packet in audio.encode(): container.mux(packet)
         for packet in stream.encode(): container.mux(packet)
     report=inspect_export(temp,start_frame,with_audio,plan)
+    report['chapters']=chapters
     write_srt((folder/name).with_suffix('.srt'),plan)
     temp.replace(folder/name)
     return report

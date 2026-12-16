@@ -447,8 +447,25 @@ function jobCard(j,i){
   html+='<details><summary>查看剧本 · '+r.shots.length+' 镜'+(warnings.length?'　·　'+warnings.length+' 项待核对':'')+'</summary>'+
    (warnings.length?'<ul>'+warnings.map(w=>'<li>'+esc(w)+'</li>').join('')+'</ul>':'')+'<pre>'+esc(r.script)+'</pre></details>'
  }
- if(movie)html+='<details><summary>播放视频</summary><video controls playsinline preload="none" src="/media/'+r+'"></video></details>'
+ if(movie)html+='<details><summary>播放视频</summary>'+chapterMenu(j.report?.chapters)+'<video controls playsinline preload="none" src="/media/'+r+'"></video></details>'
  return html+'</section>'
+}
+function chapterMenu(chapters){
+ if(!chapters?.length)return ''
+ return '<label class="field">跳到镜头<select onchange="seekShot(this)"><option value="">选择镜头</option>'+
+  chapters.map((ch,k)=>'<option value="'+ch.start+'">'+num(k)+'　'+Math.floor(ch.start/60)+':'+String(ch.start%60).padStart(2,'0')+'　'+esc(ch.label)+'</option>').join('')+'</select></label>'
+}
+function seekShot(control){
+ if(control.value==='')return
+ const t=Number(control.value),video=control.closest('details').querySelector('video')
+ control.value=''
+ const jump=()=>{video.currentTime=t;video.play().catch(()=>toast('已定位，请点击播放'))}
+ video.onloadedmetadata=null
+ if(video.readyState>=1)jump()
+ else{
+  video.onloadedmetadata=()=>{video.onloadedmetadata=null;jump()}
+  video.load()
+ }
 }
 async function change(i,action){await api('change/'+jobs[i].id,{action});await poll()}
 // Persist reviewed job IDs so reverting to a still survives the next poll.

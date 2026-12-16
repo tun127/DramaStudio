@@ -30,6 +30,7 @@ assert m.step()
 video=get(url)[0]
 assert video['state']=='done',video
 assert video['report']['frames']==144 and video['report']['seconds']==6 and not video['report']['audio']
+assert [ch['start'] for ch in video['report']['chapters']]==[0,2,4]
 out=m.MEDIA/video['result']
 subprocess.run([m.VIDEO,'-c',"import av,sys;c=av.open(sys.argv[1]);v=c.streams.video[0];print(v.codec.name,v.width,v.height,v.frames);assert v.frames==144 and v.width==720 and v.height==1280",str(out)],check=True)
 if '--gpu' in sys.argv:
