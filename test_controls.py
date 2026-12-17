@@ -41,6 +41,23 @@ class QueueTests(unittest.TestCase):
         self.assertEqual(self.action('pause').json(),1)
         self.assertEqual(client.post('/api/change/'+self.jobs()[2]['id'],json={'action':'retry'}).status_code,409)
         self.action('cancel')
+    def test_continue_cancelled(self):
+        self.create()
+        self.submit()
+        with patch.object(m,'execute',side_effect=['kept',ValueError('offline')]):
+            self.assertTrue(m.step())
+            self.assertTrue(m.step())
+        self.assertEqual(self.action('continue').status_code,409)
+        self.assertEqual(self.action('cancel').json(),1)
+        original=self.jobs()
+        self.assertEqual(self.action('continue').json(),2)
+        restored=self.jobs()
+        self.assertEqual([j['state'] for j in restored],['done','queued','queued'])
+        self.assertEqual(restored[0]['result'],'kept')
+        self.assertEqual([(j['id'],j['args']) for j in original],[(j['id'],j['args']) for j in restored])
+        self.assertEqual(self.action('continue').status_code,409)
+        self.action('cancel')
+
     def test_bad_action(self):
         self.create()
         self.submit()

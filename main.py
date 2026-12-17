@@ -350,9 +350,14 @@ def retry_job(c,job):
 def batch_action(key:str,batch:str,action:str):
     with db() as c:
         scope="project=? and json_extract(args,'$.batch')=?"
-        if action=='retry':
-            rows=c.execute("select * from jobs where "+scope+" and state='failed' order by rowid",
-                           (key,batch)).fetchall()
+        if action in ('retry','continue'):
+            if action=='continue' and c.execute(
+                    "select 1 from jobs where project=? and state in ('running','queued','paused')",
+                    (key,)).fetchone():
+                raise HTTPException(409,'请先处理当前项目正在执行、排队或暂停的任务')
+            states=('failed','cancelled' if action=='continue' else 'failed')
+            rows=c.execute("select * from jobs where "+scope+" and state in (?,?) order by rowid",
+                           (key,batch,*states)).fetchall()
             for job in rows: retry_job(c,job)
             return len(rows)
         # A running GPU job always finishes. Paused jobs survive process restarts.

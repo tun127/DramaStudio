@@ -323,9 +323,14 @@ async function stopBatch(batch){
 }
 async function controlBatch(batch,action){
  const id=p.id
+ if(action==='continue'){
+  const group=jobs.filter(j=>j.args?.batch===batch)
+  const pending=group.filter(j=>['failed','cancelled'].includes(j.state)).length
+  if(!await ask('续做未完成项？','按原批次参数恢复 '+pending+' 项失败或取消的任务，包括主动取消的任务。已完成的素材会复用，后续编辑不参与本次制作。','确认续做')||p.id!==id)return
+ }
  const count=await api('batches/'+id+'/'+batch+'/'+action,{})
  if(id!==p.id)return
- const label={pause:'已暂停排队，当前任务将完成',resume:'已恢复排队',retry:'已重新排队失败项'}
+ const label={pause:'已暂停排队，当前任务将完成',resume:'已恢复排队',retry:'已重新排队失败项',continue:'已恢复未完成项'}
  toast(count?label[action]+' · '+count+' 项':'没有需要处理的任务')
  await poll()
 }
@@ -372,6 +377,7 @@ function batchStatus(){
   count('queued')?action('暂停排队','pause'):'',
   count('paused')?action('继续排队','resume'):'',
   count('failed')&&!count('paused')?action('重试失败项','retry'):'',
+  count('cancelled')&&finished===items.length?action('续做未完成项','continue'):'',
   count('queued')||count('paused')?button('停止排队',"stopBatch('"+batch+"')"):''
  ].join('')
  const summary=['完成 '+count('done')+' / '+items.length,'运行 '+count('running'),'排队 '+count('queued')]
