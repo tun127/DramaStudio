@@ -1,6 +1,6 @@
 from pathlib import Path
 from fastapi import FastAPI,HTTPException,Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse,StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from contextlib import asynccontextmanager,contextmanager
 from uuid import uuid4
@@ -454,6 +454,27 @@ def change(key:str,b:dict):
             if job: retry_job(c,job)
         else: raise HTTPException(400,'未知任务操作')
     return True
+
+@app.get('/api/delivery/{job_id}')
+def delivery(job_id:str):
+    import delivery_pack
+    if not re.fullmatch('[a-f0-9]{32}',job_id):raise HTTPException(404,'无效的成片编号')
+    with db() as c:
+        row=c.execute("""select j.result,r.report from jobs j left join export_reports r on j.id=r.job
+                         where j.id=? and j.kind='video' and j.state='done'""",(job_id,)).fetchone()
+    if not row or json.loads(row['result'])!=job_id+'.mp4':raise HTTPException(404,'成片不存在')
+    report=json.loads(row['report']) if row['report'] else {}
+    try:
+        archive=delivery_pack.build(MEDIA,job_id,report)
+    except FileNotFoundError as e:
+        raise HTTPException(404,'成片或字幕文件缺失，请重新导出') from e
+    except OSError as e:
+        raise HTTPException(500,'无法打包成片，请检查临时目录空间和文件权限') from e
+    size=archive.tell()
+    archive.seek(0)
+    return StreamingResponse(delivery_pack.chunks(archive),media_type='application/zip',headers={
+        'Content-Length':str(size),'Cache-Control':'no-store',
+        'Content-Disposition':f'attachment; filename="DramaStudio-{job_id[:8]}.zip"'})
 
 @app.get('/')
 def index(): return FileResponse(ROOT/'web/index.html')

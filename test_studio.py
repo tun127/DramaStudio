@@ -33,6 +33,16 @@ assert video['report']['frames']==144 and video['report']['seconds']==6 and not 
 assert [ch['start'] for ch in video['report']['chapters']]==[0,2,4]
 out=m.MEDIA/video['result']
 subprocess.run([m.VIDEO,'-c',"import av,sys;c=av.open(sys.argv[1]);v=c.streams.video[0];print(v.codec.name,v.width,v.height,v.frames);assert v.frames==144 and v.width==720 and v.height==1280",str(out)],check=True)
+import zipfile,io
+delivery=c.get('/api/delivery/'+video['id'])
+assert delivery.status_code==200
+with zipfile.ZipFile(io.BytesIO(delivery.content)) as pack:
+    assert set(pack.namelist())=={'episode.mp4','episode.srt','chapters.txt'}
+    assert pack.read('episode.mp4')==out.read_bytes()
+    assert pack.read('episode.srt')==out.with_suffix('.srt').read_bytes()
+    assert '00:00:04  03  雨夜来信' in pack.read('chapters.txt').decode('utf-8-sig')
+assert c.get('/api/delivery/'+key).status_code==404
+assert c.get('/api/delivery/bad').status_code==404
 if '--gpu' in sys.argv:
     assert submit('image')
     m.step()

@@ -450,6 +450,7 @@ function jobCard(j,i){
   const q=j.report
   html+='<small>'+q.seconds+' 秒 · '+q.width+' × '+q.height+' · '+q.frames+' 帧 · '+(q.audio?'AAC':'无声')+' · '+q.cues+' 条字幕'+(q.burnCaptions===false?'（仅 SRT）':'')+' · '+(q.size/1048576).toFixed(1)+' MiB</small>'
  }
+ if(r&&j.kind==='video')html+='<a href="/api/delivery/'+j.id+'" download title="包含成片、可用字幕与镜头时间表">下载交付包 ZIP</a>'
  if(j.subtitles)html+='<a download="DramaStudio-'+j.id.slice(0,8)+'.srt" href="/media/'+j.id+'.srt">字幕 SRT</a>'
  if(movie)html+='<a download="DramaStudio-'+j.kind+'-'+j.id.slice(0,8)+'.mp4" href="/media/'+r+'">下载 MP4</a>'
  html+='</div>'
