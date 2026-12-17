@@ -2,7 +2,7 @@ import tempfile,unittest
 from pathlib import Path
 import av
 from PIL import Image
-from render import timeline
+from render import timeline,render
 
 class Timing(unittest.TestCase):
     def test_preserve_original_clip(self):
@@ -16,6 +16,22 @@ class Timing(unittest.TestCase):
             moving=[f.getpixel((60,60)) for f in timeline(root,shot)]
             self.assertGreater(len(set(moving)),1)
             self.assertEqual(shot['clip'],'unused.mp4')
+
+    def test_clean_export(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder)
+            Image.new('RGB',(72,128),'black').save(root/'black.png')
+            shots=[dict(file='black.png',duration=1,line='雪夜')]
+            rendered=render(root,'sub.mp4',shots)
+            clean=render(root,'clean.mp4',shots,burn_captions=False)
+            self.assertTrue(rendered['burnCaptions'])
+            self.assertFalse(clean['burnCaptions'])
+            self.assertEqual((root/'clean.srt').read_bytes(),(root/'sub.srt').read_bytes())
+            def peak(name):
+                with av.open(str(root/name)) as c:
+                    return max(f.to_ndarray(format='rgb24').max() for f in c.decode(video=0))
+            self.assertLess(peak('clean.mp4'),10)
+            self.assertGreater(peak('sub.mp4'),200)
 
     def test_rate(self):
         with tempfile.TemporaryDirectory() as folder:

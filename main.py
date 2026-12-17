@@ -62,7 +62,7 @@ def mix_settings(p):
     level=p.get('musicLevel',28)
     if music not in ('off','tide','dusk','drift') or type(level) is not int or not 0<=level<=100:
         raise HTTPException(400,'配乐或音量无效')
-    return dict(music=music,musicLevel=level,fitMotion=p.get("fitMotion") is True)
+    return dict(music=music,musicLevel=level,fitMotion=p.get("fitMotion") is True,burnCaptions=p.get("burnCaptions") is not False)
 
 def execute(j):
     args=json.loads(j['args'])
@@ -93,7 +93,7 @@ def execute(j):
                 except HTTPException as exc:
                     raise RuntimeError(f'镜头 {i} 片段未完成，请检查任务后重新生成整集') from exc
     out=key+'.mp4'
-    p=subprocess.run([VIDEO,str(ROOT/'render.py'),str(MEDIA),out,'--music',mix['music'],'--level',str(mix['musicLevel'])]+(['--fit-motion'] if mix['fitMotion'] else [])+(["--voice"] if voice else [])+(['--pan'] if pan else []),input=dump(args).encode(),
+    p=subprocess.run([VIDEO,str(ROOT/'render.py'),str(MEDIA),out,'--music',mix['music'],'--level',str(mix['musicLevel'])]+(['--fit-motion'] if mix['fitMotion'] else [])+([] if mix['burnCaptions'] else ['--clean'])+(["--voice"] if voice else [])+(['--pan'] if pan else []),input=dump(args).encode(),
                      capture_output=True,timeout=1800,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
     if p.returncode: raise RuntimeError(p.stderr.decode(errors='replace')[-550:])
     report=json.loads(p.stdout)

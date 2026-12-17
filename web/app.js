@@ -263,6 +263,7 @@ function board(){
  '<details class="soundtrack"><summary>背景配乐 · '+({tide:'远航',dusk:'暮色',drift:'暗流'}[p.music]||'关闭')+'</summary><div class="row">'+
  '<label class="field">乐曲<select onchange="p.music=this.value;mark();this.closest(&quot;details&quot;).querySelector(&quot;summary&quot;).textContent=this.selectedOptions[0].textContent">'+musicChoices(p.music||'off')+'</select></label>'+
  '<label class="field">配乐音量 <output>'+(p.musicLevel??28)+'</output>%<input type="range" min="0" max="100" value="'+(p.musicLevel??28)+'" oninput="p.musicLevel=Number(this.value);this.previousElementSibling.textContent=this.value;mark()"></label></div><p>旁白出现时自动压低配乐。调整后点击「导出整集」即可重新混音。</p></details>'+
+ '<label class="voice"><input type="checkbox" '+(p.burnCaptions!==false?'checked':'')+' onchange="p.burnCaptions=this.checked;mark()">字幕烧录到画面 · 关闭后仍导出 SRT</label>'+
  '<label class="voice"><input type="checkbox" '+(p.fitMotion?'checked':'')+' onchange="p.fitMotion=this.checked;mark()">动态镜头自动慢放 · 最低半速，超过约 4 秒定格</label>'+
  '<div class="reel"><div class="strip">'+strip+button('＋ 新镜头','addShot()')+'</div>'+
  '<div class="jump"><label>镜头<select aria-label="跳转镜头" onchange="selectShot(Number(this.value))">'+p.shots.map((x,i)=>'<option value="'+i+'" '+(i===pos?'selected':'')+'>'+num(i)+' / '+count+'</option>').join('')+'</select></label>'+
@@ -300,7 +301,7 @@ async function startBatch(mode){
  const missing=targets.filter(x=>!x.file).length
  if(!episode&&!videos)return toast('请先选图，锁定、只用原图或已采用片段的镜头会跳过')
  const project=p.id
- const snapshot=()=>JSON.stringify([p.shots,p.comicMode,p.voice,p.music,p.musicLevel,p.fitMotion,p.visualGuide,p.style,p.people,p.places,p.hd])
+ const snapshot=()=>JSON.stringify([p.shots,p.comicMode,p.voice,p.music,p.musicLevel,p.fitMotion,p.burnCaptions,p.visualGuide,p.style,p.people,p.places,p.hd])
  const revision=snapshot()
  const hint=episode
   ? '按当前分镜补 '+missing+' 张图、生成 '+videos+' 段视频，自动导出 '+totalSeconds()+' 秒整集。'+(p.voice?'配音长于镜头时自动延长。':p.music&&p.music!=='off'?'仅配乐。':'无声。')+'保留锁定和逐镜设置，按需复用已有片段。'+(videos?(p.fitMotion?'每段约 2 秒，最多慢放至约 4 秒，余下定格。':'每段动态约 2 秒，余下时间定格。'):'')
@@ -447,7 +448,7 @@ function jobCard(j,i){
  const movie=r&&['video','wan','probe'].includes(j.kind)
  if(j.report&&r){
   const q=j.report
-  html+='<small>'+q.seconds+' 秒 · '+q.width+' × '+q.height+' · '+q.frames+' 帧 · '+(q.audio?'AAC':'无声')+' · '+q.cues+' 条字幕 · '+(q.size/1048576).toFixed(1)+' MiB</small>'
+  html+='<small>'+q.seconds+' 秒 · '+q.width+' × '+q.height+' · '+q.frames+' 帧 · '+(q.audio?'AAC':'无声')+' · '+q.cues+' 条字幕'+(q.burnCaptions===false?'（仅 SRT）':'')+' · '+(q.size/1048576).toFixed(1)+' MiB</small>'
  }
  if(j.subtitles)html+='<a download="DramaStudio-'+j.id.slice(0,8)+'.srt" href="/media/'+j.id+'.srt">字幕 SRT</a>'
  if(movie)html+='<a download="DramaStudio-'+j.kind+'-'+j.id.slice(0,8)+'.mp4" href="/media/'+r+'">下载 MP4</a>'

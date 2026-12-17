@@ -57,7 +57,7 @@ def inspect_export(file,expected,with_audio,cues):
         return dict(width=v.width,height=v.height,frames=v.frames,fps=24,
                     seconds=expected/24,audio=with_audio,cues=len(cues),size=file.stat().st_size)
 
-def render(folder,name,shots,voice=False,pan=False,music='off',level=28,fit_motion=False):
+def render(folder,name,shots,voice=False,pan=False,music='off',level=28,fit_motion=False,burn_captions=True):
     font=ImageFont.truetype('C:/Windows/Fonts/msyh.ttc',36)
     lines=[segment(s.get('line',''),font) for s in shots]
     plan=[]
@@ -102,7 +102,7 @@ def render(folder,name,shots,voice=False,pan=False,music='off',level=28,fit_moti
             plan.extend((start_frame+a,start_frame+b,line) for a,b,line in cues)
             start_frame+=shot['duration']*24
             cues=iter(cues)
-            active=next(cues,None)
+            active=next(cues,None) if burn_captions else None
             overlay=None
             for i,im in enumerate(timeline(folder,shot,pan,index,fit_motion)):
                 if with_audio:
@@ -127,12 +127,13 @@ def render(folder,name,shots,voice=False,pan=False,music='off',level=28,fit_moti
         for packet in stream.encode(): container.mux(packet)
     report=inspect_export(temp,start_frame,with_audio,plan)
     report['chapters']=chapters
+    report['burnCaptions']=burn_captions
     write_srt((folder/name).with_suffix('.srt'),plan)
     temp.replace(folder/name)
     return report
 if __name__=='__main__':
     music=sys.argv[sys.argv.index('--music')+1] if '--music' in sys.argv else 'off'
     level=int(sys.argv[sys.argv.index('--level')+1]) if '--level' in sys.argv else 28
-    report=render(Path(sys.argv[1]),sys.argv[2],json.loads(sys.stdin.buffer.read()),'--voice' in sys.argv,'--pan' in sys.argv,music,level,'--fit-motion' in sys.argv)
+    report=render(Path(sys.argv[1]),sys.argv[2],json.loads(sys.stdin.buffer.read()),'--voice' in sys.argv,'--pan' in sys.argv,music,level,'--fit-motion' in sys.argv,'--clean' not in sys.argv)
 
     print(json.dumps(report))
